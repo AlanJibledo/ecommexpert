@@ -1,6 +1,6 @@
 import { db } from '@/core/db'
 import { requirePageAccess } from '@/lib/session'
-import { Badge, Card, Empty, Stat } from '@/ui/primitives'
+import { Empty, Metric, MetricRow, Note, Section, Tag, count } from '@/ui/primitives'
 import { PageHeader, TBody, Table, Td, THead, Th, Tr } from '@/ui/table'
 
 /**
@@ -28,94 +28,97 @@ export default async function FunnelishPage() {
   const procesadas = events.filter((e) => e.processedAt !== null).length
 
   return (
-    <div className="px-6 py-5">
-      <PageHeader
-        title="Órdenes entrantes"
-        subtitle="Últimos 100 eventos recibidos por webhook"
-      />
+    <>
+      <PageHeader title="Órdenes entrantes" subtitle="Últimos 100 eventos recibidos por webhook" />
 
-      <Card className="mb-4" title="URL del webhook" hint="Regístrala en Funnelish como webhook saliente de órdenes">
-        <code className="block break-all rounded border border-line-soft bg-canvas px-3 py-2 font-mono text-[11px] text-ink">
+      <Section title="URL del webhook" note="Regístrala en Funnelish como webhook saliente de órdenes." index={0}>
+        <code className="figure block break-all rounded-sm bg-sunken px-3 py-2.5 text-[12px] text-ink">
           {webhookUrl}
         </code>
-        <p className="mt-2 text-[11px] text-ink-faint">
-          El secreto de firma se carga en Configuración. Los eventos con firma inválida se
-          guardan igual y se rechazan con 401: así puedes ver si alguien está tocando la puerta
-          con la llave equivocada.
-        </p>
-      </Card>
+        <div className="mt-3 max-w-2xl">
+          <Note>
+            El secreto de firma se carga en Configuración. Los eventos con firma inválida se
+            guardan igual y se rechazan con 401: así puedes ver si alguien está tocando la puerta
+            con la llave equivocada.
+          </Note>
+        </div>
+      </Section>
 
-      {events.length === 0 ? (
-        <Empty title="Todavía no llega ningún evento">
-          En cuanto Funnelish dispare el primer webhook aparecerá aquí, aunque falle. Nada se
-          descarta en silencio.
-        </Empty>
-      ) : (
-        <>
-          <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Recibidos" value={events.length} />
-            <Stat label="Procesados" value={procesadas} tone="good" />
-            <Stat
-              label="Con error"
-              value={conError}
-              tone={conError > 0 ? 'bad' : 'good'}
-              sub="Firma válida pero falló al procesar"
-            />
-            <Stat
-              label="Firma inválida"
-              value={invalidas}
-              tone={invalidas > 0 ? 'warn' : 'good'}
-              sub="Rechazados con 401"
-            />
-          </div>
+      <div className="mt-10">
+        {events.length === 0 ? (
+          <Empty title="Todavía no llega ningún evento">
+            En cuanto Funnelish dispare el primer webhook aparecerá aquí, aunque falle. Nada se
+            descarta en silencio.
+          </Empty>
+        ) : (
+          <>
+            <MetricRow>
+              <Metric label="Recibidos" value={count(events.length)} index={0} />
+              <Metric label="Procesados" value={count(procesadas)} tone="positive" index={1} />
+              <Metric
+                label="Con error"
+                value={count(conError)}
+                tone={conError > 0 ? 'negative' : 'positive'}
+                note="Firma válida pero falló al procesar"
+                index={2}
+              />
+              <Metric
+                label="Firma inválida"
+                value={count(invalidas)}
+                tone={invalidas > 0 ? 'caution' : 'positive'}
+                note="Rechazados con 401"
+                index={3}
+              />
+            </MetricRow>
 
-          <Card>
-            <Table>
-              <THead>
-                <Th>Recibido</Th>
-                <Th>Origen</Th>
-                <Th>Evento</Th>
-                <Th>Id externo</Th>
-                <Th align="center">Firma</Th>
-                <Th align="center">Estado</Th>
-                <Th>Detalle</Th>
-              </THead>
-              <TBody>
-                {events.map((event) => (
-                  <Tr key={event.id}>
-                    <Td numeric tone="dim">
-                      {event.receivedAt.toLocaleString('es-MX', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </Td>
-                    <Td className="text-ink">{event.source}</Td>
-                    <Td tone="dim">{event.eventType}</Td>
-                    <Td className="font-mono text-[11px]">{event.externalId ?? '—'}</Td>
-                    <Td align="center">
-                      <Badge tone={event.signatureValid ? 'good' : 'bad'}>
-                        {event.signatureValid ? 'válida' : 'inválida'}
-                      </Badge>
-                    </Td>
-                    <Td align="center">
-                      <Badge
-                        tone={event.processedAt ? 'good' : event.error ? 'bad' : 'warn'}
-                      >
-                        {event.processedAt ? 'procesado' : event.error ? 'falló' : 'pendiente'}
-                      </Badge>
-                    </Td>
-                    <Td tone="dim">
-                      <span className="block max-w-[40ch] truncate">{event.error ?? '—'}</span>
-                    </Td>
-                  </Tr>
-                ))}
-              </TBody>
-            </Table>
-          </Card>
-        </>
-      )}
-    </div>
+            <div className="mt-8">
+              <Section index={4}>
+                <Table>
+                  <THead>
+                    <Th>Recibido</Th>
+                    <Th>Origen</Th>
+                    <Th>Evento</Th>
+                    <Th>Id externo</Th>
+                    <Th align="center">Firma</Th>
+                    <Th align="center">Estado</Th>
+                    <Th>Detalle</Th>
+                  </THead>
+                  <TBody>
+                    {events.map((event, i) => (
+                      <Tr key={event.id} index={i}>
+                        <Td figure tone="dim">
+                          {event.receivedAt.toLocaleString('es-MX', {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Td>
+                        <Td tone="strong">{event.source}</Td>
+                        <Td tone="dim">{event.eventType}</Td>
+                        <Td figure>{event.externalId ?? '—'}</Td>
+                        <Td align="center">
+                          <Tag tone={event.signatureValid ? 'positive' : 'negative'}>
+                            {event.signatureValid ? 'válida' : 'inválida'}
+                          </Tag>
+                        </Td>
+                        <Td align="center">
+                          <Tag tone={event.processedAt ? 'positive' : event.error ? 'negative' : 'caution'}>
+                            {event.processedAt ? 'procesado' : event.error ? 'falló' : 'pendiente'}
+                          </Tag>
+                        </Td>
+                        <Td tone="dim">
+                          <span className="block max-w-[42ch] truncate">{event.error ?? '—'}</span>
+                        </Td>
+                      </Tr>
+                    ))}
+                  </TBody>
+                </Table>
+              </Section>
+            </div>
+          </>
+        )}
+      </div>
+    </>
   )
 }

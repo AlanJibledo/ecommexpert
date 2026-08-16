@@ -1,25 +1,28 @@
 import { logout } from '@/app/login/actions'
+import { Icon } from '@/ui/icon'
 
 /**
  * Pie del sidebar: quién eres, con qué sombrero, y cómo salir.
  *
  * El rol se muestra siempre y no como adorno: en un sistema donde lo que ves
- * depende de tu rol, tener a la vista cuál traes puesto evita la pregunta
- * «¿por qué a mí no me aparece rentabilidad?».
+ * depende de tu rol, tenerlo a la vista evita la pregunta «¿por qué a mí no me
+ * aparece rentabilidad?».
  */
 export function UserMenu({ name, role }: { name: string; role: string }) {
   return (
-    <div className="flex items-center justify-between gap-2 px-2 pb-1 pt-2">
+    <div className="mt-1 flex items-center justify-between gap-2 rounded-sm px-3 py-2">
       <div className="min-w-0">
-        <div className="truncate text-xs text-ink">{name}</div>
-        <div className="text-[11px] text-ink-faint">{role}</div>
+        <div className="truncate text-[13px] text-ink">{name}</div>
+        <div className="eyebrow mt-0.5">{role}</div>
       </div>
       <form action={logout}>
         <button
           type="submit"
-          className="rounded px-2 py-1 text-[11px] text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
+          title="Cerrar sesión"
+          aria-label="Cerrar sesión"
+          className="grid size-7 place-items-center rounded-sm text-ink-3 transition-colors duration-[130ms] hover:bg-sunken hover:text-ink"
         >
-          Salir
+          <Icon name="SignOut" className="size-4" />
         </button>
       </form>
     </div>

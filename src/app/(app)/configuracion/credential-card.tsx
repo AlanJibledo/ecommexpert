@@ -2,22 +2,27 @@
 
 import { useActionState, useState, useTransition } from 'react'
 import type { CredentialSummary } from '@/core/credentials/service'
-import { Badge, Button, Card, Field, inputClass } from '@/ui/primitives'
+import { Button, Field, Note, Panel, Tag, inputClass } from '@/ui/primitives'
+import { Icon } from '@/ui/icon'
 import { removeCredential, saveCredential, testCredential, type CredentialFormState } from './actions'
 
 /**
- * Tarjeta de un conector. Los campos se dibujan desde el manifiesto: este
- * componente no sabe qué es OpenAI ni qué es Dropi, sólo qué campos le pidieron.
+ * Tarjeta de un conector. Aquí el recuadro sí está justificado: es un
+ * formulario con estado propio, y necesita un borde que diga dónde empieza y
+ * dónde acaba la tarea.
+ *
+ * Los campos se dibujan desde el manifiesto: este componente no sabe qué es
+ * OpenAI ni qué es Dropi, sólo qué campos le pidieron.
  */
 
 const STATUS: Record<
   CredentialSummary['status'],
-  { label: string; tone: 'neutral' | 'good' | 'bad' | 'warn' }
+  { label: string; tone: 'neutral' | 'positive' | 'negative' | 'caution' }
 > = {
   UNSET: { label: 'Sin configurar', tone: 'neutral' },
-  OK: { label: 'Verificado', tone: 'good' },
-  INVALID: { label: 'No funciona', tone: 'bad' },
-  EXPIRED: { label: 'Caducado', tone: 'warn' },
+  OK: { label: 'Verificado', tone: 'positive' },
+  INVALID: { label: 'No funciona', tone: 'negative' },
+  EXPIRED: { label: 'Caducado', tone: 'caution' },
 }
 
 export function CredentialCard({
@@ -36,39 +41,45 @@ export function CredentialCard({
   const status = STATUS[credential.status]
 
   return (
-    <Card
-      title={
-        <span className="flex items-center gap-2">
-          {credential.label}
-          <Badge tone={status.tone}>{status.label}</Badge>
-          {credential.required && <Badge tone="warn">Requerido</Badge>}
-        </span>
-      }
-      hint={credential.description}
-      actions={
-        credential.configured && !readOnly ? (
-          <div className="flex gap-2">
+    <Panel className="flex flex-col">
+      <div className="mb-4 flex items-start justify-between gap-4 border-b border-rule-soft pb-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-2.5 text-[14px] font-medium text-ink">
+            {credential.label}
+            <Tag tone={status.tone}>{status.label}</Tag>
+            {credential.required && <Tag tone="caution">Requerido</Tag>}
+          </h3>
+          <p className="mt-1 text-[12px] leading-relaxed text-ink-2">{credential.description}</p>
+        </div>
+        {credential.configured && !readOnly && (
+          <div className="flex shrink-0 gap-1.5">
             <Button
               type="button"
+              variant="quiet"
               disabled={testing}
               onClick={() =>
                 startTest(async () => setTestResult(await testCredential(credential.key)))
               }
             >
-              {testing ? 'Probando…' : 'Probar conexión'}
+              <Icon
+                name="ArrowClockwise"
+                className={`size-3.5 ${testing ? 'animate-spin' : ''}`}
+              />
+              {testing ? 'Probando' : 'Probar'}
             </Button>
             <Button
               type="button"
-              variant="danger"
+              variant="quiet"
+              className="text-negative hover:bg-negative-weak"
               onClick={() => void removeCredential(credential.key)}
             >
               Borrar
             </Button>
           </div>
-        ) : null
-      }
-    >
-      <form action={action} className="space-y-3">
+        )}
+      </div>
+
+      <form action={action} className="flex flex-1 flex-col gap-3.5">
         <input type="hidden" name="providerKey" value={credential.key} />
 
         {credential.fields.map((field) => (
@@ -94,44 +105,24 @@ export function CredentialCard({
         ))}
 
         {webhookUrl && (
-          <div className="rounded border border-line-soft bg-surface-2 px-3 py-2">
-            <div className="text-[11px] font-medium text-ink-dim">
-              Registra esta URL en el proveedor
-            </div>
-            <code className="mt-1 block break-all font-mono text-[11px] text-ink">{webhookUrl}</code>
+          <div>
+            <div className="eyebrow mb-1.5">Registra esta URL en el proveedor</div>
+            <code className="figure block break-all rounded-sm bg-sunken px-2.5 py-2 text-[11px] text-ink">
+              {webhookUrl}
+            </code>
           </div>
         )}
 
-        {state.message && (
-          <p
-            className={`rounded border px-3 py-2 text-xs ${
-              state.ok ? 'border-good/30 bg-good/10 text-good' : 'border-bad/30 bg-bad/10 text-bad'
-            }`}
-          >
-            {state.message}
-          </p>
-        )}
-
+        {state.message && <Note tone={state.ok ? 'positive' : 'negative'}>{state.message}</Note>}
         {testResult && (
-          <p
-            className={`rounded border px-3 py-2 text-xs ${
-              testResult.ok
-                ? 'border-good/30 bg-good/10 text-good'
-                : 'border-bad/30 bg-bad/10 text-bad'
-            }`}
-          >
-            {testResult.detail}
-          </p>
+          <Note tone={testResult.ok ? 'positive' : 'negative'}>{testResult.detail}</Note>
         )}
-
         {credential.lastError && !state.message && !testResult && (
-          <p className="rounded border border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">
-            Último error: {credential.lastError}
-          </p>
+          <Note tone="negative">Último error: {credential.lastError}</Note>
         )}
 
         {!readOnly && (
-          <div className="flex items-center gap-3">
+          <div className="mt-auto flex items-center gap-4 pt-1">
             <Button type="submit" variant="primary" disabled={saving}>
               {saving ? 'Guardando…' : credential.configured ? 'Actualizar' : 'Guardar'}
             </Button>
@@ -140,7 +131,7 @@ export function CredentialCard({
                 href={credential.docsUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="text-xs text-ink-faint underline underline-offset-2 hover:text-ink-dim"
+                className="text-[12px] text-ink-3 underline decoration-rule underline-offset-4 transition-colors hover:text-ink hover:decoration-ink-3"
               >
                 ¿Dónde consigo esto?
               </a>
@@ -148,6 +139,6 @@ export function CredentialCard({
           </div>
         )}
       </form>
-    </Card>
+    </Panel>
   )
 }

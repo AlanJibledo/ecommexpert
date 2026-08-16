@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { requireSession } from '@/lib/session'
 import { ROLE_DESCRIPTION, ROLE_LABEL } from '@/core/rbac'
 import { registry } from '@/modules'
-import { Card } from '@/ui/primitives'
+import { Panel } from '@/ui/primitives'
 
 /**
  * Pantalla de acceso denegado.
@@ -22,39 +22,38 @@ export default async function SinAccesoPage({
   const definition = permiso ? registry.permissions().find((p) => p.key === permiso) : undefined
 
   return (
-    <div className="px-6 py-5">
-      <div className="max-w-xl">
-        <h1 className="text-base font-semibold text-ink">No tienes acceso a esta sección</h1>
-        <p className="mt-1 text-xs text-ink-faint">
+    <div className="animate-rise max-w-xl">
+        <h1 className="text-[19px] font-semibold tracking-[-0.01em] text-ink">No tienes acceso a esta sección</h1>
+        <p className="mt-1.5 text-[13px] text-ink-3">
           No es un error: el sistema hizo lo que debía.
         </p>
 
-        <Card className="mt-4">
-          <dl className="space-y-3 text-sm">
+        <Panel className="mt-5">
+          <dl className="space-y-3 text-[13px]">
             <div>
-              <dt className="text-xs text-ink-faint">Permiso que hace falta</dt>
+              <dt className="text-[12px] text-ink-3">Permiso que hace falta</dt>
               <dd className="mt-0.5 text-ink">
                 {definition ? definition.label : (permiso ?? 'desconocido')}
                 {definition && (
-                  <p className="mt-0.5 text-xs text-ink-dim">{definition.description}</p>
+                  <p className="mt-0.5 text-[12px] text-ink-2">{definition.description}</p>
                 )}
-                <code className="mt-1 block font-mono text-[11px] text-ink-faint">{permiso}</code>
+                <code className="mt-1 block figure text-[11px] text-ink-3">{permiso}</code>
               </dd>
             </div>
 
-            <div className="border-t border-line-soft pt-3">
-              <dt className="text-xs text-ink-faint">Tu rol</dt>
+            <div className="border-t border-rule-soft pt-3">
+              <dt className="text-[12px] text-ink-3">Tu rol</dt>
               <dd className="mt-0.5 text-ink">
                 {ROLE_LABEL[session.actor.role]}
-                <p className="mt-0.5 text-xs text-ink-dim">
+                <p className="mt-0.5 text-[12px] text-ink-2">
                   {ROLE_DESCRIPTION[session.actor.role]}
                 </p>
               </dd>
             </div>
 
             {definition && definition.defaultRoles.length > 0 && (
-              <div className="border-t border-line-soft pt-3">
-                <dt className="text-xs text-ink-faint">Roles que sí lo tienen</dt>
+              <div className="border-t border-rule-soft pt-3">
+                <dt className="text-[12px] text-ink-3">Roles que sí lo tienen</dt>
                 <dd className="mt-0.5 text-ink">
                   {['Dueño', ...definition.defaultRoles.map((r) => ROLE_LABEL[r])].join(' · ')}
                 </dd>
@@ -62,19 +61,18 @@ export default async function SinAccesoPage({
             )}
           </dl>
 
-          <p className="mt-4 text-xs text-ink-dim">
+          <p className="mt-4 text-[12px] text-ink-2">
             Si necesitas este acceso, pídeselo al dueño de la organización: puede cambiar tu rol
             desde la administración del equipo.
           </p>
-        </Card>
+        </Panel>
 
         <Link
           href="/"
-          className="mt-4 inline-block text-xs text-accent underline underline-offset-2"
+          className="mt-5 inline-block text-[12px] text-ink-2 underline decoration-rule underline-offset-4 transition-colors hover:text-ink"
         >
           Volver al tablero
         </Link>
-      </div>
     </div>
   )
 }

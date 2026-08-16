@@ -158,7 +158,7 @@ export const researchModule: ModuleManifest = {
   dependsOn: ['dropi'],
 
   nav: [
-    { path: 'research', label: 'Radar de productos', icon: 'Radar', order: 10, requires: 'research.view' },
+    { path: 'research', label: 'Radar de productos', icon: 'Binoculars', order: 10, requires: 'research.view' },
   ],
 
   permissions: [

@@ -1,5 +1,5 @@
 import { requirePageAccess } from '@/lib/session'
-import { Badge, Card, Empty, money, percent } from '@/ui/primitives'
+import { Empty, Note, Section, Tag, money, percent } from '@/ui/primitives'
 import { Bar, PageHeader, TBody, Table, Td, THead, Th, Tr } from '@/ui/table'
 import { SyncButton } from '../sync-button'
 import { loadPnlBreakdown, type PnlRow } from './data'
@@ -9,8 +9,8 @@ import { loadPnlBreakdown, type PnlRow } from './data'
  *
  * La diferencia entre ambos NO es cosmética y la pantalla la declara:
  *   · Por campaña, el gasto publicitario está MEDIDO (Meta lo reporta así).
- *   · Por producto, el gasto está REPARTIDO en proporción al ingreso proyectado,
- *     porque Meta no reporta gasto por producto. Es una asignación.
+ *   · Por producto, el gasto BAJA POR SU CAMPAÑA: se reparte el gasto medido de
+ *     cada campaña entre los productos que vendió.
  *
  * Callarse esa distinción sería la clase de detalle que hace que alguien mate
  * un producto rentable.
@@ -22,10 +22,10 @@ export default async function PnlPage() {
   const hasData = byProduct.length > 0 || byCampaign.length > 0
 
   return (
-    <div className="px-6 py-5">
+    <>
       <PageHeader
         title="Rentabilidad"
-        subtitle="Últimos 30 días · utilidad después de mercancía, fletes, devoluciones y anuncios"
+        subtitle="Últimos 30 días · después de mercancía, fletes, devoluciones y anuncios"
         actions={<SyncButton jobType="intelligence.recompute" label="Recalcular" />}
       />
 
@@ -35,42 +35,46 @@ export default async function PnlPage() {
           Conecta Meta, Funnelish y Dropi en Configuración.
         </Empty>
       ) : (
-        <div className="space-y-6">
-          <Card
+        <div className="space-y-12">
+          <Section
             title="Por producto"
-            hint="El gasto baja por su campaña: se reparte el gasto medido de cada campaña entre los productos que vendió. Si una campaña vende un solo producto, coincide con la tabla de abajo."
+            note="El gasto baja por su campaña: se reparte el gasto medido de cada campaña entre los productos que vendió. Si una campaña vende un solo producto, coincide con la tabla de abajo."
+            index={0}
           >
             <BreakdownTable rows={byProduct} firstColumn="Producto" />
-          </Card>
+          </Section>
 
-          <Card
+          <Section
             title="Por campaña"
-            hint="Aquí el gasto sí está medido: Meta lo reporta por campaña. Las órdenes se atribuyen por el id de anuncio que viaja en el UTM del checkout."
+            note="Aquí el gasto sí está medido: Meta lo reporta por campaña. Las órdenes se atribuyen por el id de anuncio que viaja en el UTM del checkout."
             actions={
               unattributedOrders > 0 ? (
-                <Badge tone="warn">{unattributedOrders} órdenes sin atribuir</Badge>
-              ) : null
+                <Tag tone="caution">{unattributedOrders} órdenes sin atribuir</Tag>
+              ) : (
+                <Tag tone="positive">Todas las órdenes atribuidas</Tag>
+              )
             }
+            index={1}
           >
             <BreakdownTable rows={byCampaign} firstColumn="Campaña" />
             {unattributedOrders > 0 && (
-              <p className="mt-3 text-[11px] text-ink-faint">
-                Esas órdenes llegaron sin un <code className="font-mono">utm_content</code>{' '}
-                reconocible, así que no se pueden asignar a ninguna campaña. Revisa que el
-                checkout de Funnelish esté pasando el id del anuncio.
-              </p>
+              <div className="mt-4 max-w-2xl">
+                <Note tone="caution">
+                  Esas órdenes llegaron sin un <code className="font-mono">utm_content</code>{' '}
+                  reconocible, así que no se pueden asignar a ninguna campaña. Revisa que el
+                  checkout de Funnelish esté pasando el id del anuncio.
+                </Note>
+              </div>
             )}
-          </Card>
+          </Section>
         </div>
       )}
-    </div>
+    </>
   )
 }
 
 function BreakdownTable({ rows, firstColumn }: { rows: PnlRow[]; firstColumn: string }) {
-  if (!rows.length) {
-    return <p className="text-xs text-ink-faint">Sin datos en el periodo.</p>
-  }
+  if (!rows.length) return <p className="text-[13px] text-ink-3">Sin datos en el periodo.</p>
 
   const maxRevenue = Math.max(...rows.map((r) => r.revenueConfirmedCents), 1)
 
@@ -88,55 +92,73 @@ function BreakdownTable({ rows, firstColumn }: { rows: PnlRow[]; firstColumn: st
         <Th align="right">ROAS real</Th>
       </THead>
       <TBody>
-        {rows.map((row) => (
-          <Tr key={row.id}>
-            <Td className="text-ink">
-              <div className="flex items-center gap-2">
-                <span className="max-w-[22ch] truncate">{row.name}</span>
+        {rows.map((row, i) => (
+          <Tr key={row.id} index={i}>
+            <Td tone="strong">
+              <div className="flex items-center gap-3">
+                <span className="max-w-[24ch] truncate font-medium">{row.name}</span>
                 <Bar
                   value={row.revenueConfirmedCents}
                   max={maxRevenue}
-                  tone={row.netProfitCents >= 0 ? 'good' : 'bad'}
+                  tone={row.netProfitCents >= 0 ? 'positive' : 'negative'}
+                  index={i}
                 />
               </div>
             </Td>
-            <Td align="right" numeric>
+            <Td align="right" figure>
               {row.ordersCount}
             </Td>
             <Td
               align="right"
-              numeric
+              figure
               tone={
                 row.deliveryRate === null
                   ? 'dim'
                   : row.deliveryRate >= 0.75
-                    ? 'good'
+                    ? 'positive'
                     : row.deliveryRate >= 0.6
-                      ? 'warn'
-                      : 'bad'
+                      ? 'caution'
+                      : 'negative'
               }
             >
               {percent(row.deliveryRate, 0)}
             </Td>
-            <Td align="right" numeric>
+            <Td align="right" figure tone="strong">
               {money(row.revenueConfirmedCents)}
             </Td>
-            <Td align="right" numeric tone="dim">
+            <Td align="right" figure tone="dim">
               {money(row.adSpendCents)}
             </Td>
-            <Td align="right" numeric tone="dim">
+            <Td align="right" figure tone="dim">
               {money(row.cogsCents + row.shippingCents + row.returnCostCents)}
             </Td>
-            <Td align="right" numeric tone={row.netProfitCents >= 0 ? 'good' : 'bad'}>
+            <Td align="right" figure tone={row.netProfitCents >= 0 ? 'positive' : 'negative'}>
               {money(row.netProfitCents)}
-            </Td>
-            <Td align="right" numeric tone={row.marginPct !== null && row.marginPct < 0 ? 'bad' : undefined}>
-              {percent(row.marginPct, 0)}
             </Td>
             <Td
               align="right"
-              numeric
-              tone={row.realRoas === null ? 'dim' : row.realRoas >= 1.6 ? 'good' : row.realRoas >= 1 ? 'warn' : 'bad'}
+              figure
+              tone={row.marginPct !== null && row.marginPct < 0 ? 'negative' : undefined}
+            >
+              {percent(row.marginPct, 0)}
+            </Td>
+            {/* El ROAS se colorea según la UTILIDAD, no según un umbral fijo.
+                Un ROAS de 2.4 que pierde dinero no puede pintarse de verde: es
+                exactamente la métrica que engaña a quien escala una campaña
+                que no da. Si hay pérdida, el número se muestra en rojo aunque
+                el ROAS «se vea bien». */}
+            <Td
+              align="right"
+              figure
+              tone={
+                row.realRoas === null
+                  ? 'dim'
+                  : row.netProfitCents > 0
+                    ? 'positive'
+                    : row.netProfitCents === 0
+                      ? 'caution'
+                      : 'negative'
+              }
             >
               {row.realRoas ? row.realRoas.toFixed(2) : '—'}
             </Td>

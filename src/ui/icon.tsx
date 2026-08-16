@@ -1,39 +1,62 @@
 import {
-  Images,
-  LayoutDashboard,
-  Megaphone,
+  ArrowClockwise,
+  Binoculars,
+  ImagesSquare,
+  MegaphoneSimple,
+  MoonStars,
   Package,
-  Radar,
-  Settings,
-  ShoppingCart,
-  Sparkles,
-  TrendingUp,
+  ShoppingCartSimple,
+  SignOut,
+  Sparkle,
+  SlidersHorizontal,
+  SquaresFour,
+  Sun,
+  TrendUp,
   Truck,
-  type LucideIcon,
-} from 'lucide-react'
+} from '@phosphor-icons/react/dist/ssr'
+import type { Icon as PhosphorIcon, IconWeight } from '@phosphor-icons/react/dist/lib/types'
 
 /**
- * Mapa explícito de iconos.
+ * Iconografía: Phosphor, en peso `regular` por defecto y `fill` cuando el
+ * elemento está activo.
  *
- * Los manifiestos declaran el icono por nombre (string), pero importar por
- * nombre en tiempo de ejecución arrastraría toda la librería al bundle. Este
- * mapa mantiene el manifiesto declarativo y el bundle chico; si un módulo pide
- * un icono que no está aquí, cae en uno neutro en vez de romper la navegación.
+ * Se eligió sobre el set anterior por una razón concreta: Phosphor publica el
+ * mismo icono en seis pesos, así que el estado activo de la navegación puede
+ * comunicarse con el propio icono —de contorno a sólido— en vez de con un
+ * fondo de color. Menos ruido, mejor señal.
+ *
+ * Se importa desde `/dist/ssr` para que sean componentes de servidor: sin esa
+ * ruta, cada icono arrastraría el runtime de cliente a páginas que no lo
+ * necesitan.
  */
-const ICONS: Record<string, LucideIcon> = {
-  LayoutDashboard,
-  TrendingUp,
-  Megaphone,
-  Sparkles,
-  Images,
-  Radar,
+const ICONS: Record<string, PhosphorIcon> = {
+  SquaresFour,
+  TrendUp,
+  MegaphoneSimple,
+  Sparkle,
+  ImagesSquare,
+  Binoculars,
   Package,
   Truck,
-  ShoppingCart,
-  Settings,
+  ShoppingCartSimple,
+  SlidersHorizontal,
+  SignOut,
+  ArrowClockwise,
+  Sun,
+  MoonStars,
 }
 
-export function Icon({ name, className }: { name: string; className?: string }) {
-  const Component = ICONS[name] ?? LayoutDashboard
-  return <Component className={className} aria-hidden />
+export type { IconWeight }
+
+export function Icon({
+  name,
+  className,
+  weight = 'regular',
+}: {
+  name: string
+  className?: string
+  weight?: IconWeight
+}) {
+  const Glyph = ICONS[name] ?? SquaresFour
+  return <Glyph className={className} weight={weight} aria-hidden />
 }

@@ -2,18 +2,23 @@ import { db } from '@/core/db'
 import { requirePageAccess } from '@/lib/session'
 import { can } from '@/core/rbac'
 import { getStorage } from '@/core/ports/local-storage'
-import { spentTodayCents, dailyCapCents } from '@/core/usage/budget'
+import { dailyCapCents, spentTodayCents } from '@/core/usage/budget'
 import { isLiveMode } from '@/modules/creative/providers'
 import { registry } from '@/modules'
-import { Badge, Card, Empty, money } from '@/ui/primitives'
+import { Empty, Note, Panel, Section, Tag, money, stagger } from '@/ui/primitives'
+import { PageHeader } from '@/ui/table'
 import { GenerateForm } from './generate-form'
 
 /**
  * Estudio Creativo. Izquierda: el encargo. Derecha: lo que ya salió.
  *
- * Las generaciones en curso se muestran con su estado real (en cola, corriendo,
+ * El formulario sí va en un `Panel` —es un contenedor de verdad, con bordes que
+ * delimitan una tarea—. Los resultados no: son una lista, y encajonar cada
+ * generación haría que la página se leyera como un muro de tarjetas.
+ *
+ * Las generaciones en curso muestran su estado real (en cola, generando,
  * fallida) en vez de un spinner mentiroso: si el proveedor está tardando cuatro
- * minutos, el usuario debe poder verlo y no quedarse adivinando.
+ * minutos, el usuario debe poder verlo.
  */
 export default async function CreativePage() {
   const session = await requirePageAccess('creative.view')
@@ -43,126 +48,142 @@ export default async function CreativePage() {
   const storage = getStorage()
 
   return (
-    <div className="px-6 py-5">
-      <header className="mb-5 flex items-start justify-between gap-4">
+    <>
+      <PageHeader
+        title="Estudio Creativo"
+        subtitle="De la foto del proveedor a los tres formatos de Meta, en una pasada"
+        actions={
+          <div className="flex items-center gap-4">
+            {!isLiveMode() && <Tag tone="caution">Modo simulado</Tag>}
+            {seesCosts && (
+              <span className="figure text-[12px] text-ink-3">
+                Hoy {money(spent, 'USD')}
+                {cap > 0 ? ` / ${money(cap, 'USD')}` : ' · sin tope'}
+              </span>
+            )}
+          </div>
+        }
+      />
+
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)]">
         <div>
-          <h1 className="text-base font-semibold text-ink">Estudio Creativo</h1>
-          <p className="mt-0.5 text-xs text-ink-faint">
-            De la foto del proveedor a los tres formatos de Meta, en una pasada.
-          </p>
+          <Panel index={0}>
+            <h2 className="eyebrow mb-4">Nuevo encargo</h2>
+            {!canGenerate ? (
+              <p className="text-[13px] text-ink-3">
+                Tu rol puede ver la biblioteca pero no generar creativos.
+              </p>
+            ) : products.length === 0 ? (
+              <p className="text-[13px] text-ink-3">
+                No hay productos todavía. Conecta Dropi para importar tu catálogo.
+              </p>
+            ) : (
+              <GenerateForm
+                mockMode={!isLiveMode()}
+                products={products.map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  hasImage: p.imageUrls.length > 0,
+                }))}
+              />
+            )}
+          </Panel>
         </div>
-        <div className="flex items-center gap-2">
-          {!isLiveMode() && <Badge tone="warn">Modo simulado</Badge>}
-          {seesCosts && (
-            <Badge tone={cap > 0 && spent >= cap ? 'bad' : 'neutral'}>
-              Hoy: {money(spent, 'USD')} {cap > 0 ? `/ ${money(cap, 'USD')}` : '(sin tope)'}
-            </Badge>
-          )}
-        </div>
-      </header>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-        <Card title="Nuevo encargo" hint="Se encola y se procesa en segundo plano">
-          {!canGenerate ? (
-            <p className="text-xs text-ink-faint">
-              Tu rol puede ver la biblioteca pero no generar creativos.
-            </p>
-          ) : products.length === 0 ? (
-            <Empty title="No hay productos todavía">
-              Conecta Dropi en Configuración para importar tu catálogo, o crea un producto manual.
-            </Empty>
-          ) : (
-            <GenerateForm
-              mockMode={!isLiveMode()}
-              products={products.map((p) => ({
-                id: p.id,
-                name: p.name,
-                hasImage: p.imageUrls.length > 0,
-              }))}
-            />
-          )}
-        </Card>
-
-        <div className="space-y-3">
+        <Section title="Generaciones recientes" index={1}>
           {generations.length === 0 ? (
             <Empty title="Aún no has generado nada">
               El primer encargo aparecerá aquí con sus tres formatos listos para descargar.
             </Empty>
           ) : (
-            generations.map((generation) => {
-              const params = generation.params as { warnings?: string[]; style?: string }
-              return (
-                <Card
-                  key={generation.id}
-                  title={generation.product?.name ?? 'Producto eliminado'}
-                  hint={`${generation.kind === 'VIDEO' ? 'Video' : 'Imágenes'} · ${generation.provider} · ${generation.createdAt.toLocaleString('es-MX')}`}
-                  actions={
-                    <div className="flex items-center gap-2">
-                      {seesCosts && generation.costCents > 0 && (
-                        <span className="numeric text-xs text-ink-faint">
-                          {money(generation.costCents, 'USD')}
-                        </span>
-                      )}
-                      <StatusBadge status={generation.status} />
+            <ul className="divide-y divide-rule-soft">
+              {generations.map((generation, i) => {
+                const params = generation.params as { warnings?: string[] }
+                return (
+                  <li
+                    key={generation.id}
+                    className="animate-rise py-5 first:pt-0"
+                    style={stagger(Math.min(i, 8))}
+                  >
+                    <div className="mb-3 flex items-baseline justify-between gap-4">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-[14px] font-medium text-ink">
+                          {generation.product?.name ?? 'Producto eliminado'}
+                        </h3>
+                        <p className="mt-0.5 text-[12px] text-ink-3">
+                          {generation.kind === 'VIDEO' ? 'Video' : 'Imágenes'} ·{' '}
+                          {generation.provider} · {generation.createdAt.toLocaleString('es-MX')}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-4">
+                        {seesCosts && generation.costCents > 0 && (
+                          <span className="figure text-[12px] text-ink-3">
+                            {money(generation.costCents, 'USD')}
+                          </span>
+                        )}
+                        <StatusTag status={generation.status} />
+                      </div>
                     </div>
-                  }
-                >
-                  {generation.status === 'FAILED' && (
-                    <p className="rounded border border-bad/30 bg-bad/10 px-3 py-2 text-xs text-bad">
-                      {generation.error ?? 'Falló sin detalle.'}
-                    </p>
-                  )}
 
-                  {generation.assets.length > 0 && (
-                    <div className="flex flex-wrap gap-3">
-                      {generation.assets.map((asset) => (
-                        <a
-                          key={asset.id}
-                          href={storage.url(asset.storageKey)}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="group block"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={storage.url(asset.storageKey)}
-                            alt={`${generation.product?.name ?? 'Creativo'} en formato ${asset.format}`}
-                            className="h-32 w-auto rounded border border-line object-cover transition-opacity group-hover:opacity-80"
-                          />
-                          <div className="mt-1 text-[10px] text-ink-faint">
-                            {asset.format.replace(/_/g, ' ').toLowerCase()} · {asset.width}×
-                            {asset.height}
-                          </div>
-                        </a>
-                      ))}
-                    </div>
-                  )}
+                    {generation.status === 'FAILED' && (
+                      <Note tone="negative">{generation.error ?? 'Falló sin detalle.'}</Note>
+                    )}
 
-                  {params.warnings?.length ? (
-                    <ul className="mt-3 space-y-1 text-[11px] text-warn">
-                      {params.warnings.map((warning) => (
-                        <li key={warning}>· {warning}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </Card>
-              )
-            })
+                    {generation.assets.length > 0 && (
+                      <div className="flex flex-wrap gap-3">
+                        {generation.assets.map((asset) => (
+                          <a
+                            key={asset.id}
+                            href={storage.url(asset.storageKey)}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="group block"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={storage.url(asset.storageKey)}
+                              alt={`${generation.product?.name ?? 'Creativo'} · ${asset.format}`}
+                              className="h-28 w-auto rounded-xs object-cover ring-1 ring-rule transition-[opacity,transform] duration-[220ms] ease-[var(--ease-out-soft)] group-hover:-translate-y-0.5 group-hover:opacity-90"
+                            />
+                            <div className="eyebrow mt-1.5">
+                              {asset.format.replace(/_/g, ' ').toLowerCase()}
+                            </div>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {params.warnings?.length ? (
+                      <div className="mt-3 space-y-1.5">
+                        {params.warnings.map((warning) => (
+                          <Note key={warning} tone="caution">
+                            {warning}
+                          </Note>
+                        ))}
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
           )}
-        </div>
+        </Section>
       </div>
-    </div>
+    </>
   )
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; tone: 'neutral' | 'good' | 'bad' | 'accent' }> = {
+function StatusTag({ status }: { status: string }) {
+  const map: Record<
+    string,
+    { label: string; tone: 'neutral' | 'positive' | 'negative' | 'accent' }
+  > = {
     QUEUED: { label: 'En cola', tone: 'neutral' },
     RUNNING: { label: 'Generando', tone: 'accent' },
-    SUCCEEDED: { label: 'Listo', tone: 'good' },
-    FAILED: { label: 'Falló', tone: 'bad' },
+    SUCCEEDED: { label: 'Listo', tone: 'positive' },
+    FAILED: { label: 'Falló', tone: 'negative' },
     CANCELLED: { label: 'Cancelado', tone: 'neutral' },
   }
   const entry = map[status] ?? { label: status, tone: 'neutral' as const }
-  return <Badge tone={entry.tone}>{entry.label}</Badge>
+  return <Tag tone={entry.tone}>{entry.label}</Tag>
 }

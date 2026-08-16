@@ -128,7 +128,7 @@ export const funnelishModule: ModuleManifest = {
   description: 'Recibe las órdenes del checkout por webhook y las normaliza.',
   department: 'OPERACIONES',
 
-  nav: [{ path: 'funnelish', label: 'Órdenes entrantes', icon: 'ShoppingCart', order: 20, requires: 'funnelish.view' }],
+  nav: [{ path: 'funnelish', label: 'Órdenes entrantes', icon: 'ShoppingCartSimple', order: 20, requires: 'funnelish.view' }],
 
   permissions: [
     {

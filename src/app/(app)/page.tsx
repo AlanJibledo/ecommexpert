@@ -1,15 +1,27 @@
 import { requireSession } from '@/lib/session'
 import { can } from '@/core/rbac'
 import { registry } from '@/modules'
-import { Badge, Card, Empty, Stat, money, percent } from '@/ui/primitives'
+import {
+  Empty,
+  Metric,
+  MetricRow,
+  Note,
+  Section,
+  count,
+  money,
+  percent,
+  stagger,
+} from '@/ui/primitives'
+import { PageHeader } from '@/ui/table'
 import { loadDashboard } from './dashboard-data'
 import { ProfitChart } from './profit-chart'
 
 /**
  * Tablero. Lee de `DailyPnl` (precalculado por job), nunca recalcula al render.
  *
- * Las cifras financieras se ocultan por permiso, no por rol: un MEDIA_BUYER ve
- * órdenes y efectividad de entrega, pero no el margen.
+ * Composición: una fila de cifras separadas por reglas verticales, la gráfica a
+ * dos tercios y el desglose del periodo a uno. Sin tarjetas: el aire y las
+ * reglas hacen la agrupación.
  */
 export default async function DashboardPage() {
   const session = await requireSession()
@@ -19,111 +31,115 @@ export default async function DashboardPage() {
     await loadDashboard(session.org.id)
 
   return (
-    <div className="px-6 py-5">
-      <header className="mb-5">
-        <h1 className="text-base font-semibold text-ink">Tablero</h1>
-        <p className="mt-0.5 text-xs text-ink-faint">Últimos 30 días · {session.org.name}</p>
-      </header>
+    <>
+      <PageHeader title="Tablero" subtitle={`Últimos 30 días · ${session.org.name}`} />
 
       {!hasData ? (
         <Empty title="Todavía no hay datos que mostrar">
-          El tablero se llena solo en cuanto conectes Meta, Funnelish y Dropi en{' '}
-          <span className="text-ink-dim">Configuración → Conexiones</span>. Mientras tanto, el
-          Estudio Creativo ya funciona en modo simulado.
+          El tablero se llena solo en cuanto conectes Meta, Funnelish y Dropi en Configuración.
+          Mientras tanto, el Estudio Creativo ya funciona en modo simulado.
         </Empty>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Órdenes" value={totals.orders.toLocaleString('es-MX')} />
-            <Stat
+          <MetricRow>
+            <Metric label="Órdenes" value={count(totals.orders)} index={0} />
+            <Metric
               label="Efectividad de entrega"
               value={percent(deliveryRate)}
-              sub={`${totals.delivered} entregadas · ${totals.returned} devueltas`}
+              note={`${totals.delivered} entregadas · ${totals.returned} devueltas`}
               tone={
                 deliveryRate === null
                   ? 'neutral'
                   : deliveryRate >= 0.75
-                    ? 'good'
+                    ? 'positive'
                     : deliveryRate >= 0.6
-                      ? 'warn'
-                      : 'bad'
+                      ? 'caution'
+                      : 'negative'
               }
+              index={1}
             />
             {seesMoney && (
               <>
-                <Stat
+                <Metric
                   label="Utilidad neta"
                   value={money(totals.profit)}
-                  tone={totals.profit >= 0 ? 'good' : 'bad'}
-                  sub={`Gasto en anuncios: ${money(totals.adSpend)}`}
+                  tone={totals.profit >= 0 ? 'positive' : 'negative'}
+                  note={`Después de ${money(totals.adSpend)} en anuncios`}
+                  index={2}
                 />
-                <Stat
+                <Metric
                   label="ROAS real"
                   value={realRoas ? realRoas.toFixed(2) : '—'}
                   tone={
-                    realRoas === null ? 'neutral' : realRoas >= 1.6 ? 'good' : realRoas >= 1 ? 'warn' : 'bad'
+                    realRoas === null
+                      ? 'neutral'
+                      : realRoas >= 1.6
+                        ? 'positive'
+                        : realRoas >= 1
+                          ? 'caution'
+                          : 'negative'
                   }
-                  sub={
+                  note={
                     projectedRoas && realRoas
                       ? `Meta reporta ${projectedRoas.toFixed(2)} · infla ${(((projectedRoas - realRoas) / projectedRoas) * 100).toFixed(0)}%`
                       : undefined
                   }
+                  index={3}
                 />
               </>
             )}
-          </div>
+          </MetricRow>
 
           {seesMoney ? (
-            <div className="mt-4 grid gap-4 lg:grid-cols-3">
-              <Card
+            <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <Section
                 title="Ingreso confirmado vs. proyectado"
-                hint="Lo que cobró tu banco contra lo que Meta cree que vendiste"
-                className="lg:col-span-2"
+                note="Lo que cobró tu banco contra lo que Meta cree que vendiste. Si las dos líneas se abren, estás escalando sobre un número que no existe."
+                index={4}
               >
                 <ProfitChart data={points} />
-              </Card>
+              </Section>
 
-              <Card title="Desglose del periodo">
-                <dl className="space-y-2 text-sm">
+              <Section title="Desglose del periodo" index={5}>
+                <dl className="text-[13px]">
                   <Row label="Ingreso confirmado" value={money(totals.confirmed)} />
                   <Row label="Costo de mercancía" value={`− ${money(totals.cogs)}`} />
                   <Row label="Fletes" value={`− ${money(totals.shipping)}`} />
                   <Row label="Devoluciones" value={`− ${money(totals.returnCost)}`} />
                   <Row label="Anuncios" value={`− ${money(totals.adSpend)}`} />
-                  <div className="border-t border-line pt-2">
-                    <Row
-                      label="Utilidad neta"
-                      value={money(totals.profit)}
-                      strong
-                      tone={totals.profit >= 0 ? 'good' : 'bad'}
-                    />
-                  </div>
+                  <Row
+                    label="Utilidad neta"
+                    value={money(totals.profit)}
+                    strong
+                    tone={totals.profit >= 0 ? 'positive' : 'negative'}
+                  />
                 </dl>
 
                 {breakEvenCents !== null && (
-                  <div className="mt-4 rounded border border-line-soft bg-surface-2 px-3 py-2">
-                    <div className="text-[11px] uppercase tracking-wide text-ink-faint">
-                      Punto de equilibrio por orden
-                    </div>
-                    <div className="numeric mt-0.5 text-lg font-semibold text-ink">
+                  <div className="mt-7 border-t border-rule pt-4">
+                    <div className="eyebrow">Punto de equilibrio por orden</div>
+                    <div className="figure mt-2 text-[26px] leading-none font-medium text-ink">
                       {money(breakEvenCents)}
                     </div>
-                    <p className="mt-1 text-[11px] text-ink-faint">
-                      Con tu efectividad actual, pagar más que esto por cada orden tomada es perder
-                      dinero.
+                    <p className="mt-2 text-[12px] leading-relaxed text-ink-3">
+                      Con tu efectividad actual, pagar más que esto por cada orden tomada es
+                      perder dinero.
                     </p>
                   </div>
                 )}
-              </Card>
+              </Section>
             </div>
           ) : (
-            <div className="mt-4">
-              <Badge>Tu rol no incluye acceso a cifras financieras</Badge>
+            <div className="mt-6 max-w-lg">
+              <Note>
+                Tu rol no incluye acceso a cifras financieras. Ves el volumen y la efectividad de
+                entrega, no el margen.
+              </Note>
             </div>
           )}
         </>
       )}
-    </div>
+    </>
   )
 }
 
@@ -136,14 +152,19 @@ function Row({
   label: string
   value: string
   strong?: boolean
-  tone?: 'good' | 'bad'
+  tone?: 'positive' | 'negative'
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-4">
-      <dt className={strong ? 'text-ink' : 'text-ink-dim'}>{label}</dt>
+    <div
+      className={`flex items-baseline justify-between gap-4 border-b py-2.5 ${
+        strong ? 'border-transparent pt-4' : 'border-rule-soft'
+      }`}
+      style={stagger(0)}
+    >
+      <dt className={strong ? 'font-medium text-ink' : 'text-ink-2'}>{label}</dt>
       <dd
-        className={`numeric ${strong ? 'font-semibold' : ''} ${
-          tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : 'text-ink'
+        className={`figure ${strong ? 'text-[15px] font-medium' : ''} ${
+          tone === 'positive' ? 'text-positive' : tone === 'negative' ? 'text-negative' : 'text-ink'
         }`}
       >
         {value}

@@ -253,8 +253,8 @@ export const intelligenceModule: ModuleManifest = {
   dependsOn: ['meta', 'funnelish', 'dropi'],
 
   nav: [
-    { path: '', label: 'Tablero', icon: 'LayoutDashboard', order: 1, requires: 'intelligence.view' },
-    { path: 'pnl', label: 'Rentabilidad', icon: 'TrendingUp', order: 2, requires: 'intelligence.financials' },
+    { path: '', label: 'Tablero', icon: 'SquaresFour', order: 1, requires: 'intelligence.view' },
+    { path: 'pnl', label: 'Rentabilidad', icon: 'TrendUp', order: 2, requires: 'intelligence.financials' },
   ],
 
   permissions: [

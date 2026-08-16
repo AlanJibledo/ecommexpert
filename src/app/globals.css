@@ -1,52 +1,234 @@
 @import 'tailwindcss';
 
 /**
- * Sistema visual: cabina de operación, no landing page.
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Dropship HQ — sistema visual
+ * ─────────────────────────────────────────────────────────────────────────────
  *
- * Fondo oscuro por defecto porque es una herramienta que se mira durante horas
- * y en la que el dato manda: los números y las imágenes generadas tienen que
- * ser lo más brillante de la pantalla. Todo lo demás se aparta.
+ * Tres decisiones que gobiernan todo lo demás:
+ *
+ * 1. CLARO POR DEFECTO, sobre papel cálido (#FCFCFB) y no blanco puro. El blanco
+ *    puro con cajas grises es el aspecto genérico que se quería evitar; un papel
+ *    ligeramente cálido con reglas finas se lee como instrumento, no como
+ *    plantilla.
+ *
+ * 2. LA JERARQUÍA LA HACE EL ESPACIO, NO LA CAJA. Casi nada lleva borde ni
+ *    fondo: los grupos se separan con aire, una regla de 1px y un rótulo en
+ *    versalitas. Sólo se encajona lo que de verdad es un contenedor —un
+ *    formulario, un diálogo—. Encerrar cada bloque en un rectángulo es lo que
+ *    hace que un tablero parezca una maqueta.
+ *
+ * 3. LAS CIFRAS VAN EN MONOESPACIADA. En una cabina de operación los números se
+ *    comparan en columna; una tipografía tabular hace ese trabajo y de paso le
+ *    da al producto una voz propia.
  */
 
 @theme {
-  --color-canvas: #0b0d11;
-  --color-surface: #14171d;
-  --color-surface-2: #1b1f27;
-  --color-line: #262c37;
-  --color-line-soft: #1e232c;
+  /* ── Superficies ────────────────────────────────────────────────────────── */
+  --color-paper: #fcfcfb; /* fondo de la aplicación */
+  --color-raised: #ffffff; /* lo que de verdad flota sobre el papel */
+  --color-sunken: #f5f4f1; /* zonas hundidas: cabeceras de tabla, código */
+  --color-rule: #e6e3dd; /* regla estándar de 1px */
+  --color-rule-soft: #efede8; /* separadores internos, más callados */
 
-  --color-ink: #e9edf3;
-  --color-ink-dim: #97a1b0;
-  --color-ink-faint: #656e7d;
+  /* ── Tinta ──────────────────────────────────────────────────────────────── */
+  --color-ink: #191a1c; /* texto principal y cifras */
+  --color-ink-2: #5a5e66; /* secundario: etiquetas, descripciones */
+  --color-ink-3: #8b9098; /* terciario: metadatos, unidades */
 
-  --color-accent: #4f7cff;
-  --color-accent-soft: #1c2a52;
-  --color-good: #22c07d;
-  --color-warn: #e8a33d;
-  --color-bad: #f2545b;
+  /* ── Acento y semántica ─────────────────────────────────────────────────── */
+  --color-accent: #2557c7;
+  --color-accent-weak: #eef2fd;
+  --color-positive: #0d7f5f;
+  --color-positive-weak: #e9f5f0;
+  --color-caution: #b4690e;
+  --color-caution-weak: #fdf3e5;
+  --color-negative: #c2410c;
+  --color-negative-weak: #fdefe8;
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  /* ── Tipografía ─────────────────────────────────────────────────────────── */
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, 'SF Mono', monospace;
+
+  /* ── Radios: pequeños. Las esquinas muy redondeadas infantilizan un panel
+     de datos y son otra marca de plantilla. ──────────────────────────────── */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+
+  /* ── Movimiento ─────────────────────────────────────────────────────────── */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 130ms;
+  --dur-base: 220ms;
+  --dur-slow: 380ms;
 }
 
-html,
-body {
-  background: var(--color-canvas);
+/**
+ * Series de gráfica.
+ *
+ * Van FUERA de `@theme` a propósito: Tailwind 4 elimina las variables de
+ * `@theme` que ningún utilitario referencia, y estas sólo se usan desde
+ * JavaScript (Recharts las recibe como `stroke`). Declaradas aquí siempre se
+ * emiten.
+ *
+ * Paleta categórica validada contra el papel claro: banda de luminosidad,
+ * croma, separación para daltonismo (ΔE 10.9 deutan) y contraste ≥3:1.
+ */
+:root {
+  --color-series-1: #2557c7; /* ingreso confirmado */
+  --color-series-2: #0d7f5f; /* reserva para una cuarta serie */
+  --color-series-3: #c2410c; /* gasto publicitario */
+}
+
+/**
+ * Tema oscuro. No es una inversión automática: cada paso se eligió contra el
+ * fondo oscuro, porque invertir un claro produce grises sucios y acentos que
+ * vibran.
+ */
+:root[data-theme='dark'] {
+  --color-paper: #121316;
+  --color-raised: #191b1f;
+  --color-sunken: #1e2126;
+  --color-rule: #2a2e35;
+  --color-rule-soft: #23262c;
+
+  --color-ink: #eceef1;
+  --color-ink-2: #9ea5af;
+  --color-ink-3: #6e757f;
+
+  --color-accent: #7ba2ff;
+  --color-accent-weak: #1a2440;
+  --color-positive: #3fbf90;
+  --color-positive-weak: #12241d;
+  --color-caution: #e0a44a;
+  --color-caution-weak: #2a2113;
+  --color-negative: #f08055;
+  --color-negative-weak: #2c1a13;
+
+  /* Pasos propios para fondo oscuro, validados aparte: invertir los del claro
+     produce colores que vibran y pierden separación. */
+  --color-series-1: #4f7cff;
+  --color-series-2: #1aa86c;
+  --color-series-3: #bb8028;
+}
+
+html {
+  background: var(--color-paper);
   color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Las cifras se leen mejor tabulares: las columnas no bailan al actualizarse. */
-.numeric {
+body {
+  background: var(--color-paper);
+}
+
+/**
+ * Cifras: monoespaciada tabular. `tnum` fija el ancho de los dígitos para que
+ * una columna no baile cuando el dato cambia.
+ */
+.figure {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-feature-settings: 'tnum';
+  font-feature-settings: 'tnum' 1, 'zero' 1;
+  letter-spacing: -0.01em;
+}
+
+/** Rótulo de sección: versalitas espaciadas. Sustituye al título dentro de caja. */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
+}
+
+/* ── Movimiento ──────────────────────────────────────────────────────────────
+ *
+ * Entradas escalonadas por CSS puro: sin librería de animación, sin JavaScript
+ * en el cliente y sin parpadeo en el primer render. El escalonado se controla
+ * con la variable --i que cada elemento recibe en línea.
+ */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-rise {
+  animation: rise var(--dur-slow) var(--ease-out-soft) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+.animate-fade {
+  animation: fade var(--dur-base) var(--ease-out-soft) backwards;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+
+/** Barras y reglas que se dibujan de izquierda a derecha. */
+.animate-sweep {
+  transform-origin: left center;
+  animation: sweep var(--dur-slow) var(--ease-out-soft) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+/**
+ * Respeto por quien pidió menos movimiento. No se desactiva la transición de
+ * color —eso es retroalimentación, no decoración—, sólo el desplazamiento.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-fade,
+  .animate-sweep {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Foco visible y consistente: nunca se elimina, se diseña. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
 }
 
 ::selection {
-  background: var(--color-accent-soft);
+  background: var(--color-accent-weak);
+  color: var(--color-ink);
 }
 
-/* Barras de desplazamiento discretas para no romper la densidad. */
+/* Barras de desplazamiento discretas, para no romper la densidad. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+  scrollbar-color: var(--color-rule) transparent;
 }

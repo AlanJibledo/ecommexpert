@@ -21,8 +21,8 @@ export const creativeModule: ModuleManifest = {
   department: 'MARKETING',
 
   nav: [
-    { path: 'creative', label: 'Estudio Creativo', icon: 'Sparkles', order: 10, requires: 'creative.view' },
-    { path: 'creative/assets', label: 'Biblioteca', icon: 'Images', order: 11, requires: 'creative.view' },
+    { path: 'creative', label: 'Estudio Creativo', icon: 'Sparkle', order: 10, requires: 'creative.view' },
+    { path: 'creative/assets', label: 'Biblioteca', icon: 'ImagesSquare', order: 11, requires: 'creative.view' },
   ],
 
   permissions: [

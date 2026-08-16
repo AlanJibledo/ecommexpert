@@ -1,88 +1,148 @@
 import { clsx } from 'clsx'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
-/** Piezas compartidas. Deliberadamente pocas: densidad y consistencia primero. */
+/**
+ * Primitivas del sistema.
+ *
+ * Regla que las gobierna: **la jerarquía la hace el espacio, no la caja.**
+ * `Section` no dibuja ningún rectángulo —sólo un rótulo, una regla y aire—, y
+ * es lo que se usa el 90% de las veces. `Panel` existe para lo poco que de
+ * verdad es un contenedor: un formulario, un diálogo, algo que se puede cerrar.
+ *
+ * Si te ves envolviendo cada bloque en un `Panel`, el problema es el layout, no
+ * la primitiva.
+ */
 
-export function Card({
+type Stagger = { style?: CSSProperties }
+
+/** Índice de escalonado para las animaciones de entrada. */
+export function stagger(index: number): CSSProperties {
+  return { ['--i' as string]: index }
+}
+
+// ── Agrupación ────────────────────────────────────────────────────────────────
+
+export function Section({
   title,
-  hint,
+  note,
   actions,
   children,
   className,
+  index = 0,
 }: {
   title?: ReactNode
-  hint?: ReactNode
+  note?: ReactNode
   actions?: ReactNode
   children: ReactNode
   className?: string
+  index?: number
 }) {
   return (
-    <section
-      className={clsx(
-        'rounded-lg border border-line bg-surface',
-        className,
-      )}
-    >
+    <section className={clsx('animate-rise', className)} style={stagger(index)}>
       {(title || actions) && (
-        <header className="flex items-start justify-between gap-4 border-b border-line-soft px-4 py-3">
+        <div className="mb-3 flex items-end justify-between gap-6 border-b border-rule pb-2">
           <div className="min-w-0">
-            {title && <h2 className="text-sm font-semibold text-ink">{title}</h2>}
-            {hint && <p className="mt-0.5 text-xs text-ink-faint">{hint}</p>}
+            {title && <h2 className="eyebrow">{title}</h2>}
+            {note && <p className="mt-1.5 max-w-2xl text-[13px] leading-snug text-ink-2">{note}</p>}
           </div>
           {actions && <div className="shrink-0">{actions}</div>}
-        </header>
+        </div>
       )}
-      <div className="p-4">{children}</div>
+      {children}
     </section>
   )
 }
 
-export function Stat({
-  label,
-  value,
-  sub,
-  tone = 'neutral',
-}: {
-  label: string
-  value: ReactNode
-  sub?: ReactNode
-  tone?: 'neutral' | 'good' | 'bad' | 'warn'
-}) {
-  const toneClass = {
-    neutral: 'text-ink',
-    good: 'text-good',
-    bad: 'text-bad',
-    warn: 'text-warn',
-  }[tone]
-
+/** Contenedor de verdad: formularios y diálogos. Úsalo con moderación. */
+export function Panel({
+  children,
+  className,
+  index = 0,
+  ...rest
+}: { children: ReactNode; className?: string; index?: number } & Stagger) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-3">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">{label}</div>
-      <div className={clsx('numeric mt-1 text-2xl font-semibold', toneClass)}>{value}</div>
-      {sub && <div className="mt-1 text-xs text-ink-dim">{sub}</div>}
+    <div
+      className={clsx(
+        'animate-rise rounded-md border border-rule bg-raised p-5',
+        'shadow-[0_1px_2px_rgba(20,20,20,0.03)]',
+        className,
+      )}
+      style={{ ...stagger(index), ...rest.style }}
+    >
+      {children}
     </div>
   )
 }
 
-export function Badge({
+// ── Cifras ────────────────────────────────────────────────────────────────────
+
+/**
+ * Una cifra destacada. Sin caja: se separa de la siguiente con una regla
+ * vertical, que es lo que hace un panel de instrumentos.
+ */
+export function Metric({
+  label,
+  value,
+  note,
+  tone = 'neutral',
+  index = 0,
+}: {
+  label: string
+  value: ReactNode
+  note?: ReactNode
+  tone?: 'neutral' | 'positive' | 'negative' | 'caution'
+  index?: number
+}) {
+  const toneClass = {
+    neutral: 'text-ink',
+    positive: 'text-positive',
+    negative: 'text-negative',
+    caution: 'text-caution',
+  }[tone]
+
+  return (
+    <div className="animate-rise min-w-0 px-5 first:pl-0 last:pr-0" style={stagger(index)}>
+      <div className="eyebrow">{label}</div>
+      <div className={clsx('figure mt-2 text-[26px] leading-none font-medium', toneClass)}>
+        {value}
+      </div>
+      {note && <div className="mt-2 text-[12px] leading-snug text-ink-3">{note}</div>}
+    </div>
+  )
+}
+
+/** Fila de cifras con reglas verticales entre ellas. */
+export function MetricRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-2 gap-y-6 divide-rule border-b border-rule pb-6 sm:grid-cols-4 sm:divide-x">
+      {children}
+    </div>
+  )
+}
+
+// ── Señales ───────────────────────────────────────────────────────────────────
+
+export function Tag({
   children,
   tone = 'neutral',
 }: {
   children: ReactNode
-  tone?: 'neutral' | 'good' | 'bad' | 'warn' | 'accent'
+  tone?: 'neutral' | 'positive' | 'negative' | 'caution' | 'accent'
 }) {
   const toneClass = {
-    neutral: 'border-line bg-surface-2 text-ink-dim',
-    good: 'border-good/30 bg-good/10 text-good',
-    bad: 'border-bad/30 bg-bad/10 text-bad',
-    warn: 'border-warn/30 bg-warn/10 text-warn',
-    accent: 'border-accent/30 bg-accent/10 text-accent',
+    neutral: 'text-ink-2 before:bg-ink-3',
+    positive: 'text-positive before:bg-positive',
+    negative: 'text-negative before:bg-negative',
+    caution: 'text-caution before:bg-caution',
+    accent: 'text-accent before:bg-accent',
   }[tone]
 
+  // Un punto de color y texto, en vez de la píldora con fondo de siempre.
   return (
     <span
       className={clsx(
-        'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium',
+        'inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-medium',
+        'before:size-1.5 before:rounded-full before:content-[""]',
         toneClass,
       )}
     >
@@ -91,26 +151,34 @@ export function Badge({
   )
 }
 
+// ── Acciones ──────────────────────────────────────────────────────────────────
+
 export function Button({
   children,
   variant = 'default',
   className,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'default' | 'primary' | 'ghost' | 'danger'
+  variant?: 'default' | 'primary' | 'quiet' | 'danger'
 }) {
   const variantClass = {
-    default: 'border-line bg-surface-2 text-ink hover:bg-line',
-    primary: 'border-accent bg-accent text-white hover:brightness-110',
-    ghost: 'border-transparent bg-transparent text-ink-dim hover:bg-surface-2 hover:text-ink',
-    danger: 'border-bad/40 bg-bad/10 text-bad hover:bg-bad/20',
+    default:
+      'border-rule bg-raised text-ink hover:border-ink-3 hover:bg-sunken active:translate-y-px',
+    primary:
+      'border-ink bg-ink text-paper hover:opacity-90 active:translate-y-px',
+    quiet:
+      'border-transparent bg-transparent text-ink-2 hover:bg-sunken hover:text-ink active:translate-y-px',
+    danger:
+      'border-negative/30 bg-transparent text-negative hover:bg-negative-weak active:translate-y-px',
   }[variant]
 
   return (
     <button
       className={clsx(
-        'inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium',
-        'transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 rounded-sm border px-3 py-1.5',
+        'text-[13px] font-medium',
+        'transition-[background-color,border-color,opacity,transform] duration-[130ms] ease-[var(--ease-out-soft)]',
+        'disabled:pointer-events-none disabled:opacity-45',
         variantClass,
         className,
       )}
@@ -120,6 +188,8 @@ export function Button({
     </button>
   )
 }
+
+// ── Formularios ───────────────────────────────────────────────────────────────
 
 export function Field({
   label,
@@ -134,28 +204,61 @@ export function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs font-medium text-ink-dim">{label}</span>
+      <span className="mb-1.5 block text-[13px] font-medium text-ink">{label}</span>
       {children}
-      {help && !error && <span className="mt-1 block text-[11px] text-ink-faint">{help}</span>}
-      {error && <span className="mt-1 block text-[11px] text-bad">{error}</span>}
+      {help && !error && <span className="mt-1.5 block text-[12px] text-ink-3">{help}</span>}
+      {error && <span className="mt-1.5 block text-[12px] text-negative">{error}</span>}
     </label>
   )
 }
 
-export const inputClass =
-  'w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm text-ink ' +
-  'placeholder:text-ink-faint focus:border-accent focus:outline-none'
+export const inputClass = clsx(
+  'w-full rounded-sm border border-rule bg-paper px-3 py-2 text-[13px] text-ink',
+  'placeholder:text-ink-3',
+  'transition-[border-color,box-shadow] duration-[130ms] ease-[var(--ease-out-soft)]',
+  'hover:border-ink-3',
+  'focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15',
+)
+
+// ── Estados vacíos y avisos ───────────────────────────────────────────────────
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-line px-6 py-10 text-center">
-      <p className="text-sm font-medium text-ink-dim">{title}</p>
-      {children && <div className="mx-auto mt-2 max-w-md text-xs text-ink-faint">{children}</div>}
+    <div className="animate-fade border-y border-rule py-14 text-center">
+      <p className="text-[14px] font-medium text-ink">{title}</p>
+      {children && (
+        <div className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-ink-3">
+          {children}
+        </div>
+      )}
     </div>
   )
 }
 
-/** Centavos → texto de dinero. Un solo lugar para no tener formatos distintos. */
+export function Note({
+  children,
+  tone = 'neutral',
+}: {
+  children: ReactNode
+  tone?: 'neutral' | 'positive' | 'negative' | 'caution'
+}) {
+  const toneClass = {
+    neutral: 'border-l-rule text-ink-2',
+    positive: 'border-l-positive text-positive',
+    negative: 'border-l-negative text-negative',
+    caution: 'border-l-caution text-caution',
+  }[tone]
+
+  // Barra lateral en vez de recuadro con fondo: menos peso, misma señal.
+  return (
+    <p className={clsx('animate-fade border-l-2 py-1 pl-3 text-[12px] leading-relaxed', toneClass)}>
+      {children}
+    </p>
+  )
+}
+
+// ── Formato ───────────────────────────────────────────────────────────────────
+
 export function money(cents: number, currency = 'MXN'): string {
   return new Intl.NumberFormat('es-MX', {
     style: 'currency',
@@ -167,4 +270,8 @@ export function money(cents: number, currency = 'MXN'): string {
 export function percent(value: number | null, digits = 1): string {
   if (value === null || Number.isNaN(value)) return '—'
   return `${(value * 100).toFixed(digits)}%`
+}
+
+export function count(value: number): string {
+  return new Intl.NumberFormat('es-MX').format(value)
 }

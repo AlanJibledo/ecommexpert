@@ -1,26 +1,32 @@
 import { clsx } from 'clsx'
 import type { ReactNode } from 'react'
+import { stagger } from './primitives'
 
 /**
- * Tabla densa, con desplazamiento horizontal propio.
+ * Tabla sin caja.
  *
- * El contenedor scrollea por su cuenta a propósito: una tabla ancha nunca debe
- * hacer que la página entera se mueva de lado. La cabecera queda fija al hacer
- * scroll vertical para que las columnas no se pierdan en listas largas.
+ * La versión anterior envolvía cada tabla en un rectángulo con borde: eso hace
+ * que la página se lea como una pila de tarjetas en vez de como un documento.
+ * Aquí la tabla se apoya en reglas de 1px y en el aire, la cabecera se pega al
+ * hacer scroll, y sólo la zona de datos —no la página— se desplaza en
+ * horizontal.
  */
 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={clsx('overflow-x-auto rounded-lg border border-line', className)}>
-      <table className="w-full min-w-max text-sm">{children}</table>
+    <div className={clsx('-mx-1 overflow-x-auto px-1', className)}>
+      {/* `min-w-full` y no `min-w-max`: con max-content la tabla se declara más
+          ancha que el contenedor aunque quepa, y aparece una barra de
+          desplazamiento fantasma. Así sólo desplaza cuando de verdad no cabe. */}
+      <table className="w-full min-w-full border-collapse text-[13px]">{children}</table>
     </div>
   )
 }
 
 export function THead({ children }: { children: ReactNode }) {
   return (
-    <thead className="sticky top-0 z-10 bg-surface-2 text-ink-dim">
-      <tr>{children}</tr>
+    <thead className="sticky top-0 z-10 bg-paper">
+      <tr className="border-b border-rule">{children}</tr>
     </thead>
   )
 }
@@ -36,14 +42,14 @@ export function Th({
 }) {
   return (
     <th
+      scope="col"
       className={clsx(
-        'whitespace-nowrap px-3 py-2 text-[11px] font-medium uppercase tracking-wide',
+        'eyebrow whitespace-nowrap px-3 pb-2 pt-1 font-normal',
         align === 'right' && 'text-right',
         align === 'center' && 'text-center',
         align === 'left' && 'text-left',
       )}
       style={width ? { width } : undefined}
-      scope="col"
     >
       {children}
     </th>
@@ -54,13 +60,23 @@ export function TBody({ children }: { children: ReactNode }) {
   return <tbody>{children}</tbody>
 }
 
-export function Tr({ children, muted }: { children: ReactNode; muted?: boolean }) {
+export function Tr({
+  children,
+  muted,
+  index = 0,
+}: {
+  children: ReactNode
+  muted?: boolean
+  index?: number
+}) {
   return (
     <tr
       className={clsx(
-        'border-t border-line-soft transition-colors hover:bg-surface-2/60',
-        muted && 'opacity-55',
+        'animate-fade border-b border-rule-soft',
+        'transition-colors duration-[130ms] ease-[var(--ease-out-soft)] hover:bg-sunken',
+        muted && 'opacity-50',
       )}
+      style={stagger(Math.min(index, 12))}
     >
       {children}
     </tr>
@@ -70,28 +86,30 @@ export function Tr({ children, muted }: { children: ReactNode; muted?: boolean }
 export function Td({
   children,
   align = 'left',
-  numeric,
+  figure,
   tone,
   className,
 }: {
   children: ReactNode
   align?: 'left' | 'right' | 'center'
-  numeric?: boolean
-  tone?: 'good' | 'bad' | 'warn' | 'dim'
+  /** Formato de cifra: monoespaciada y tabular. */
+  figure?: boolean
+  tone?: 'positive' | 'negative' | 'caution' | 'dim' | 'strong'
   className?: string
 }) {
   return (
     <td
       className={clsx(
-        'px-3 py-2 align-middle',
-        numeric && 'numeric',
+        'px-3 py-2.5 align-middle',
+        figure && 'figure',
         align === 'right' && 'text-right',
         align === 'center' && 'text-center',
-        tone === 'good' && 'text-good',
-        tone === 'bad' && 'text-bad',
-        tone === 'warn' && 'text-warn',
-        tone === 'dim' && 'text-ink-faint',
-        !tone && 'text-ink-dim',
+        tone === 'positive' && 'text-positive',
+        tone === 'negative' && 'text-negative',
+        tone === 'caution' && 'text-caution',
+        tone === 'dim' && 'text-ink-3',
+        tone === 'strong' && 'text-ink',
+        !tone && 'text-ink-2',
         className,
       )}
     >
@@ -100,18 +118,42 @@ export function Td({
   )
 }
 
-/** Barra proporcional dentro de una celda. Compara de un vistazo sin gráfica. */
-export function Bar({ value, max, tone = 'accent' }: { value: number; max: number; tone?: 'accent' | 'good' | 'bad' }) {
+/**
+ * Barra proporcional dentro de una celda. Se dibuja al entrar, de izquierda a
+ * derecha: el movimiento comunica la magnitud antes de que se lea el número.
+ */
+export function Bar({
+  value,
+  max,
+  tone = 'accent',
+  index = 0,
+}: {
+  value: number
+  max: number
+  tone?: 'accent' | 'positive' | 'negative'
+  index?: number
+}) {
   const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
-  const color = { accent: 'bg-accent', good: 'bg-good', bad: 'bg-bad' }[tone]
+  const color = {
+    accent: 'bg-accent',
+    positive: 'bg-positive',
+    negative: 'bg-negative',
+  }[tone]
+
   return (
-    <div className="h-1.5 w-24 overflow-hidden rounded-full bg-line" aria-hidden>
-      <div className={clsx('h-full rounded-full', color)} style={{ width: `${pct}%` }} />
-    </div>
+    <span className="inline-block h-[3px] w-20 overflow-hidden rounded-full bg-rule align-middle" aria-hidden>
+      <span
+        className={clsx('animate-sweep block h-full rounded-full', color)}
+        style={{ width: `${pct}%`, ...stagger(Math.min(index, 12)) }}
+      />
+    </span>
   )
 }
 
-/** Encabezado de página, idéntico en todas las pantallas. */
+/**
+ * Encabezado de página. El título va en grande y sin adornos; el contexto,
+ * debajo y en gris. Ninguna caja.
+ */
 export function PageHeader({
   title,
   subtitle,
@@ -122,10 +164,10 @@ export function PageHeader({
   actions?: ReactNode
 }) {
   return (
-    <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <header className="animate-rise mb-7 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-base font-semibold text-ink">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-xs text-ink-faint">{subtitle}</p>}
+        <h1 className="text-[19px] font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+        {subtitle && <p className="mt-1 text-[13px] text-ink-3">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </header>

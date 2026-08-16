@@ -105,7 +105,7 @@ export const metaAdsModule: ModuleManifest = {
   department: 'MARKETING',
 
   nav: [
-    { path: 'meta', label: 'Campañas', icon: 'Megaphone', order: 20, requires: 'meta.view' },
+    { path: 'meta', label: 'Campañas', icon: 'MegaphoneSimple', order: 20, requires: 'meta.view' },
   ],
 
   permissions: [
