@@ -16,7 +16,7 @@ import { registry } from '@/modules'
 const ALLOWED: Record<string, { permission: string; needsCredential?: string; label: string }> = {
   'dropi.sync.catalog': { permission: 'dropi.sync', needsCredential: 'dropi', label: 'catálogo de Dropi' },
   'meta.sync.insights': { permission: 'meta.sync', needsCredential: 'meta', label: 'métricas de Meta' },
-  'research.scan.dropi': { permission: 'research.manage', label: 'radar de productos' },
+  'research.scan.catalog': { permission: 'research.manage', label: 'radar de productos' },
   'intelligence.recompute': { permission: 'intelligence.financials', label: 'cálculo de rentabilidad' },
 }
 

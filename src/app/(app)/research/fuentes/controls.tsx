@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useTransition } from 'react'
+import { useActionState, useState, useTransition } from 'react'
 import { Button, Field, Note, Tag, fieldProps, inputClass } from '@/ui/primitives'
 import { Icon } from '@/ui/icon'
 import {
@@ -20,6 +20,11 @@ import {
  * Cada cambio guarda al instante y encola un recálculo. Sin botón «guardar»: en
  * un panel de ajustes finos, obligarte a confirmar cada movimiento de peso
  * convierte una exploración de dos minutos en una de diez.
+ *
+ * Los números se muestran en las unidades en las que la gente piensa: la
+ * confianza en porcentaje con una palabra al lado, y el peso como «% del score»
+ * en vez del 0-1 interno. Nadie sabe qué significa que un factor pese 0.32; todo
+ * el mundo entiende que vale un tercio de la nota.
  */
 
 export function SourceToggle({ sourceKey, enabled }: { sourceKey: string; enabled: boolean }) {
@@ -36,17 +41,28 @@ export function SourceToggle({ sourceKey, enabled }: { sourceKey: string; enable
         }}
         className="size-4 accent-[var(--color-accent)]"
       />
-      {enabled ? 'Activa' : 'Apagada'}
+      {enabled ? 'La estoy usando' : 'Apagada'}
     </label>
   )
 }
 
+/** Palabra para un nivel de confianza. Un 70% sin adjetivo no dice nada. */
+function trustWord(trust: number): string {
+  if (trust >= 0.9) return 'Le creo todo'
+  if (trust >= 0.7) return 'Le creo bastante'
+  if (trust >= 0.4) return 'Con reservas'
+  if (trust > 0) return 'Casi no cuenta'
+  return 'No cuenta'
+}
+
 export function TrustSlider({ sourceKey, trust }: { sourceKey: string; trust: number }) {
   const [pending, start] = useTransition()
+  const [shown, setShown] = useState(trust)
+
   return (
     <div className="flex items-center gap-3">
       <label htmlFor={`trust-${sourceKey}`} className="sr-only">
-        Confianza de la fuente
+        Cuánto le crees a esta fuente
       </label>
       <input
         id={`trust-${sourceKey}`}
@@ -54,15 +70,19 @@ export function TrustSlider({ sourceKey, trust }: { sourceKey: string; trust: nu
         min={0}
         max={1}
         step={0.05}
-        defaultValue={trust}
+        value={shown}
         disabled={pending}
         onChange={(e) => {
           const value = Number(e.target.value)
+          setShown(value)
           start(() => void setSourceTrust(sourceKey, value))
         }}
-        className="w-28 accent-[var(--color-accent)]"
+        className="w-24 accent-[var(--color-accent)]"
       />
-      <span className="figure w-10 text-[12px] text-ink-2">{Math.round(trust * 100)}%</span>
+      <span className="w-28 shrink-0 text-[12px] text-ink-2">
+        <span className="figure">{Math.round(shown * 100)}%</span>
+        <span className="block text-[11px] leading-tight text-ink-3">{trustWord(shown)}</span>
+      </span>
     </div>
   )
 }
@@ -72,13 +92,24 @@ export function FactorControls({
   weight,
   enabled,
   builtIn,
+  otherWeight,
 }: {
   factorKey: string
   weight: number
   enabled: boolean
   builtIn: boolean
+  /** Suma de los pesos de los DEMÁS factores activos, para calcular la parte. */
+  otherWeight: number
 }) {
   const [pending, start] = useTransition()
+  const [shown, setShown] = useState(weight)
+
+  // La parte que le toca a este factor si se queda con este peso. Se calcula en
+  // el cliente para que el número se mueva mientras arrastras, no un segundo
+  // después de soltar.
+  const total = otherWeight + shown
+  const share = enabled && total > 0 ? (shown / total) * 100 : 0
+
   return (
     <div className="flex items-center gap-4">
       <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2">
@@ -92,11 +123,11 @@ export function FactorControls({
           }}
           className="size-4 accent-[var(--color-accent)]"
         />
-        <span className="sr-only">Activar factor</span>
+        <span className="sr-only">Contar este factor en el score</span>
       </label>
 
       <label htmlFor={`weight-${factorKey}`} className="sr-only">
-        Peso del factor
+        Cuánto pesa este factor en el score
       </label>
       <input
         id={`weight-${factorKey}`}
@@ -104,15 +135,25 @@ export function FactorControls({
         min={0.01}
         max={0.5}
         step={0.01}
-        defaultValue={weight}
+        value={shown}
         disabled={pending || !enabled}
         onChange={(e) => {
           const value = Number(e.target.value)
+          setShown(value)
           start(() => void setFactorWeight(factorKey, value))
         }}
-        className="w-28 accent-[var(--color-accent)] disabled:opacity-40"
+        className="w-24 accent-[var(--color-accent)] disabled:opacity-40"
       />
-      <span className="figure w-10 text-right text-[12px] text-ink-2">{weight.toFixed(2)}</span>
+      <span className="w-20 shrink-0 text-right text-[12px] text-ink-2">
+        {enabled ? (
+          <>
+            <span className="figure">{share.toFixed(0)}%</span>
+            <span className="block text-[11px] leading-tight text-ink-3">del score</span>
+          </>
+        ) : (
+          <span className="text-[11px] text-ink-3">no cuenta</span>
+        )}
+      </span>
 
       {!builtIn && (
         <button
@@ -149,7 +190,7 @@ export function AddSourceForm() {
   const [state, action, pending] = useActionState<CustomState, FormData>(addSource, {})
   return (
     <form action={action} className="space-y-3">
-      <Field id="src-label" label="Nombre de la fuente">
+      <Field id="src-label" label="¿Cómo se llama?">
         <input
           {...fieldProps('src-label', {})}
           name="label"
@@ -158,7 +199,7 @@ export function AddSourceForm() {
           placeholder="Grupo de WhatsApp de proveedores"
         />
       </Field>
-      <Field id="src-desc" label="Qué observa" help="Se muestra al lado del score.">
+      <Field id="src-desc" label="¿Qué te dice?" help="Se muestra en el radar, junto al score.">
         <input
           {...fieldProps('src-desc', { help: true })}
           name="description"
@@ -182,7 +223,7 @@ export function AddFactorForm({ sources }: { sources: { key: string; label: stri
   const [state, action, pending] = useActionState<CustomState, FormData>(addFactor, {})
   return (
     <form action={action} className="space-y-3">
-      <Field id="fac-label" label="Nombre del factor">
+      <Field id="fac-label" label="¿Qué quieres que cuente?">
         <input
           {...fieldProps('fac-label', {})}
           name="label"
@@ -193,8 +234,8 @@ export function AddFactorForm({ sources }: { sources: { key: string; label: stri
       </Field>
       <Field
         id="fac-desc"
-        label="Qué mide"
-        help="Se interpreta como un índice de 0 a 100."
+        label="¿Cómo lo vas a medir?"
+        help="Se interpreta como una nota de 0 a 100: 0 es nada y 100 es lo máximo posible."
       >
         <input
           {...fieldProps('fac-desc', { help: true })}
@@ -204,7 +245,7 @@ export function AddFactorForm({ sources }: { sources: { key: string; label: stri
         />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field id="fac-weight" label="Peso" help="0.01 a 0.5">
+        <Field id="fac-weight" label="Peso" help="0.01 poco · 0.5 muchísimo">
           <input
             {...fieldProps('fac-weight', { help: true })}
             name="weight"
@@ -216,9 +257,9 @@ export function AddFactorForm({ sources }: { sources: { key: string; label: stri
             className={inputClass}
           />
         </Field>
-        <Field id="fac-source" label="Fuente que lo alimenta">
+        <Field id="fac-source" label="¿De dónde saldrá?">
           <select {...fieldProps('fac-source', {})} name="sourceKey" className={inputClass}>
-            <option value="">Sin fuente</option>
+            <option value="">Lo cargo yo</option>
             {sources.map((s) => (
               <option key={s.key} value={s.key}>
                 {s.label}
@@ -239,11 +280,15 @@ export function AddFactorForm({ sources }: { sources: { key: string; label: stri
   )
 }
 
+/**
+ * Qué tienes que hacer TÚ con esta fuente. Es la información que más falta hacía:
+ * «Externa» no le dice a nadie que el dato hay que teclearlo.
+ */
 export function KindTag({ kind }: { kind: 'AUTOMATIC' | 'MANUAL' | 'EXTERNAL' }) {
   const map = {
-    AUTOMATIC: { label: 'Automática', tone: 'positive' as const },
-    MANUAL: { label: 'Manual', tone: 'neutral' as const },
-    EXTERNAL: { label: 'Externa', tone: 'caution' as const },
+    AUTOMATIC: { label: 'El sistema la lee solo', tone: 'positive' as const },
+    MANUAL: { label: 'La cargas tú', tone: 'neutral' as const },
+    EXTERNAL: { label: 'Sin API: la cargas tú', tone: 'caution' as const },
   }
   return <Tag tone={map[kind].tone}>{map[kind].label}</Tag>
 }

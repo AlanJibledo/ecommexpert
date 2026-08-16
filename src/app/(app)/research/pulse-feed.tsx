@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { Icon } from '@/ui/icon'
 import { Tag } from '@/ui/primitives'
+import { formatMetric, metricByKey } from '@/modules/research/domain/catalog'
 
 /**
  * Pulsos en vivo del radar.
@@ -93,9 +95,9 @@ export function PulseFeed({ sourceLabels }: { sourceLabels: Record<string, strin
           esté leyendo quien usa lector de pantalla. */}
       <ul role="log" aria-live="polite" aria-label="Señales entrantes del radar" className="space-y-0">
         {pulses.length === 0 ? (
-          <li className="py-6 text-[13px] text-ink-3">
-            Sin señales todavía. Pulsa «Escanear catálogo» o carga una observación y verás
-            aparecer los pulsos aquí en cuanto entren.
+          <li className="py-6 text-[13px] leading-relaxed text-ink-3">
+            Sin datos entrando ahora mismo. Aparecerán aquí en cuanto cargues uno en la ficha de un
+            producto o escanees tu catálogo.
           </li>
         ) : (
           pulses.map((pulse, i) => (
@@ -109,17 +111,24 @@ export function PulseFeed({ sourceLabels }: { sourceLabels: Record<string, strin
                 {new Date(pulse.capturedAt).toLocaleTimeString('es-MX', {
                   hour: '2-digit',
                   minute: '2-digit',
-                  second: '2-digit',
                 })}
               </span>
+              {/* En español y con unidades: `stock_velocity = 4` no le dice nada
+                  a nadie, «4 unidades/día» sí. */}
               <span className="min-w-0 flex-1 truncate text-ink-2">
-                <span className="text-ink">{pulse.product?.name ?? 'Sin producto'}</span>
+                {pulse.product ? (
+                  <Link
+                    href={`/research/${pulse.product.id}`}
+                    className="text-ink underline decoration-transparent underline-offset-4 transition-colors hover:decoration-rule"
+                  >
+                    {pulse.product.name}
+                  </Link>
+                ) : (
+                  <span className="text-ink">Sin producto</span>
+                )}
                 {' · '}
-                {pulse.metric}
-                {' = '}
-                <span className="figure text-ink">
-                  {Number.isInteger(pulse.value) ? pulse.value : pulse.value.toFixed(2)}
-                </span>
+                {metricByKey(pulse.metric)?.short ?? pulse.metric}:{' '}
+                <span className="figure text-ink">{formatMetric(pulse.metric, pulse.value)}</span>
                 {pulse.note && <span className="text-ink-3"> · {pulse.note}</span>}
               </span>
               <span className="shrink-0 text-ink-3">
