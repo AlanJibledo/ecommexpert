@@ -5,6 +5,7 @@ import { DEPARTMENT_LABEL } from '@/core/registry/registry'
 import { ROLE_LABEL } from '@/core/rbac'
 import { registry } from '@/modules'
 import { Icon } from '@/ui/icon'
+import { UserMenu } from './user-menu'
 
 /**
  * Cascarón de la aplicación.
@@ -62,10 +63,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
             <Icon name="Settings" className="size-4" />
             Configuración
           </Link>
-          <div className="mt-2 px-2 pb-1">
-            <div className="truncate text-xs text-ink">{session.user.name}</div>
-            <div className="text-[11px] text-ink-faint">{ROLE_LABEL[session.actor.role]}</div>
-          </div>
+          <UserMenu name={session.user.name} role={ROLE_LABEL[session.actor.role]} />
         </div>
       </aside>
 

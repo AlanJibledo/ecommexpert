@@ -75,11 +75,30 @@ No se toca ninguna pantalla.
 
 ---
 
+## Usuarios y roles
+
+La siembra crea un dueño. Para ver el RBAC desde dentro —que es la única forma de
+entenderlo— crea usuarios con otros roles:
+
+```bash
+npm run user:create -- buyer@ejemplo.com "MiContrasena2026" MEDIA_BUYER
+```
+
+Roles: `OWNER` · `ADMIN` · `MEDIA_BUYER` · `OPERATIONS` · `ANALYST` · `VIEWER`.
+
+Entrando como Media Buyer verás que «Rentabilidad» desaparece del menú, que el tablero
+oculta utilidad y ROAS, y que el catálogo pierde las columnas de costo y margen. Escribir
+la URL a mano tampoco sirve: topa con el mismo guardia y sale una pantalla que explica
+qué permiso falta.
+
+---
+
 ## Comandos
 
 | Comando | Qué hace |
 |---|---|
 | `npm run dev` | Aplicación en desarrollo |
+| `npm run user:create` | Alta de usuario con rol |
 | `npm run worker` | Procesa la cola y dispara los jobs programados |
 | `npm run ci` | typecheck + lint + fronteras + pruebas |
 | `npm test` | Sólo las pruebas |

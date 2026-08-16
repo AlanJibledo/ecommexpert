@@ -1,5 +1,5 @@
 import { db } from '@/core/db'
-import { requirePermission } from '@/lib/session'
+import { requirePageAccess } from '@/lib/session'
 import { can } from '@/core/rbac'
 import { getStorage } from '@/core/ports/local-storage'
 import { spentTodayCents, dailyCapCents } from '@/core/usage/budget'
@@ -16,7 +16,7 @@ import { GenerateForm } from './generate-form'
  * minutos, el usuario debe poder verlo y no quedarse adivinando.
  */
 export default async function CreativePage() {
-  const session = await requirePermission('creative.view')
+  const session = await requirePageAccess('creative.view')
   const seesCosts = can(registry, session.actor.role, 'creative.costs')
   const canGenerate = can(registry, session.actor.role, 'creative.generate')
 

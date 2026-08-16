@@ -15,7 +15,8 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:seed": "tsx scripts/seed.ts",
-    "ci": "npm run typecheck && npm run lint && npm run validate:boundaries && npm run test"
+    "ci": "npm run typecheck && npm run lint && npm run validate:boundaries && npm run test",
+    "user:create": "tsx scripts/create-user.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.1",

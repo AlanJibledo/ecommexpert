@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { breakEvenCpaCents, computePnl, type PnlOrder } from '@/modules/intelligence/domain/pnl'
+import {
+  allocate,
+  breakEvenCpaCents,
+  computePnl,
+  splitOrderByProduct,
+  type PnlOrder,
+  type PnlOrderWithProducts,
+} from '@/modules/intelligence/domain/pnl'
 
 /**
  * El P&L es donde vive el dinero. Estas pruebas fijan las reglas de negocio que
@@ -148,5 +155,89 @@ describe('breakEvenCpaCents', () => {
         deliveryRate: 0.5,
       }),
     ).toBe(0)
+  })
+})
+
+describe('allocate · reparto sin perder centavos', () => {
+  it('la suma de las partes siempre da el total', () => {
+    for (const total of [100, 999, 1_000_001, 7, 0]) {
+      for (const weights of [[1, 1, 1], [3, 1], [5, 4, 3, 2, 1], [1]]) {
+        expect(allocate(total, weights).reduce((a, b) => a + b, 0)).toBe(total)
+      }
+    }
+  })
+
+  it('reparte en proporción a los pesos', () => {
+    expect(allocate(1000, [3, 1])).toEqual([750, 250])
+  })
+
+  it('con un total indivisible da los centavos sobrantes al de mayor resto', () => {
+    // 10 entre tres partes iguales: 4/3/3, no 3/3/3 perdiendo un centavo.
+    const result = allocate(10, [1, 1, 1])
+    expect(result.reduce((a, b) => a + b, 0)).toBe(10)
+    expect(Math.max(...result) - Math.min(...result)).toBeLessThanOrEqual(1)
+  })
+
+  it('sin pesos reparte en partes iguales en vez de dárselo todo al primero', () => {
+    const result = allocate(9, [0, 0, 0])
+    expect(result.reduce((a, b) => a + b, 0)).toBe(9)
+    expect(Math.max(...result) - Math.min(...result)).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('splitOrderByProduct', () => {
+  const multi: PnlOrderWithProducts = {
+    paymentMode: 'COD',
+    totalCents: 100_000,
+    shippingCents: 0,
+    discountCents: 0,
+    lines: [
+      { productId: 'a', quantity: 1, unitPriceCents: 75_000, unitCostCents: 20_000 },
+      { productId: 'b', quantity: 1, unitPriceCents: 25_000, unitCostCents: 8_000 },
+    ],
+    shipments: [{ status: 'DELIVERED', shippingCostCents: 10_000, codCollectedCents: 100_000 }],
+  }
+
+  it('parte la orden en una por producto', () => {
+    const parts = splitOrderByProduct(multi)
+    expect(parts.map((p) => p.productId).sort()).toEqual(['a', 'b'])
+  })
+
+  it('reparte el flete en proporción al valor, sin duplicarlo', () => {
+    const parts = splitOrderByProduct(multi)
+    const fletes = parts.map((p) => p.order.shipments[0].shippingCostCents)
+    expect(fletes.reduce((a, b) => a + b, 0)).toBe(10_000)
+    expect(fletes).toEqual([7_500, 2_500])
+  })
+
+  it('la suma de las utilidades por producto cuadra con la de la orden completa', () => {
+    const completa = computePnl({
+      adSpendCents: 0,
+      orders: [{ ...multi, lines: multi.lines.map(({ ...l }) => l) } as PnlOrder],
+    })
+    const porProducto = splitOrderByProduct(multi).map((p) =>
+      computePnl({ adSpendCents: 0, orders: [p.order] }),
+    )
+    const sumaProductos = porProducto.reduce((sum, r) => sum + r.netProfitCents, 0)
+
+    expect(sumaProductos).toBe(completa.netProfitCents)
+  })
+
+  it('ignora líneas sin producto identificado en vez de inventarles uno', () => {
+    const parts = splitOrderByProduct({
+      ...multi,
+      lines: [{ productId: null, quantity: 1, unitPriceCents: 100_000, unitCostCents: 30_000 }],
+    })
+    expect(parts).toEqual([])
+  })
+
+  it('deja intacta una orden de un solo producto', () => {
+    const parts = splitOrderByProduct({
+      ...multi,
+      lines: [{ productId: 'a', quantity: 1, unitPriceCents: 100_000, unitCostCents: 30_000 }],
+    })
+    expect(parts).toHaveLength(1)
+    expect(parts[0].order.totalCents).toBe(100_000)
+    expect(parts[0].order.shipments[0].shippingCostCents).toBe(10_000)
   })
 })

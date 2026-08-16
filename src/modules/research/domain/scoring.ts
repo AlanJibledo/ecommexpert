@@ -98,6 +98,14 @@ function normalize(key: SignalKey, raw: number): { value: number; note?: string 
   }
 }
 
+/**
+ * `days_since_first_seen` NO es evidencia de que un producto venda: es un
+ * desempate. Se separa del resto porque siempre está disponible (se calcula, no
+ * se observa) y sin esta distinción un candidato sin una sola señal real salía
+ * con 100/100 sólo por ser nuevo — el oráculo que este módulo no quiere ser.
+ */
+const RECENCY_KEY: SignalKey = 'days_since_first_seen'
+
 export function scoreProduct(signals: Signals): ScoreResult {
   const components: ScoreComponent[] = []
   const missing: SignalKey[] = []
@@ -129,17 +137,27 @@ export function scoreProduct(signals: Signals): ScoreResult {
     })
   }
 
-  // El score se reescala sobre el peso realmente disponible: un producto con
-  // sólo dos señales no debe salir con 20/100 por falta de datos, sino con el
-  // score de lo que sí sabemos y una confianza baja que lo advierte.
-  const availableWeight = components
+  // El score se reescala sobre el peso de la EVIDENCIA realmente disponible: un
+  // producto con sólo dos señales no debe salir con 20/100 por falta de datos,
+  // sino con el score de lo que sí sabemos y una confianza baja que lo advierte.
+  //
+  // La novedad queda fuera de ese reescalado: entra después como un empujón de
+  // 3 puntos como máximo. Si no hay ninguna señal de evidencia, el score es 0 —
+  // no sabemos nada del producto y decir 100 sería mentir con precisión.
+  const evidence = components.filter((c) => c.key !== RECENCY_KEY)
+  const availableWeight = evidence
     .filter((c) => c.raw !== null)
     .reduce((sum, c) => sum + c.weight, 0)
 
-  const rawScore = components.reduce((sum, c) => sum + c.contribution, 0)
-  const score = availableWeight > 0 ? Math.round(rawScore / availableWeight) : 0
+  if (availableWeight === 0) {
+    return { score: 0, components, confidence: 'baja', missing }
+  }
 
-  const confidence = availableWeight >= 0.7 ? 'alta' : availableWeight >= 0.4 ? 'media' : 'baja'
+  const base = evidence.reduce((sum, c) => sum + c.contribution, 0) / availableWeight
+  const recency = components.find((c) => c.key === RECENCY_KEY)?.contribution ?? 0
+  const score = Math.round(base + recency)
+
+  const confidence = availableWeight >= 0.7 ? 'alta' : availableWeight >= 0.35 ? 'media' : 'baja'
 
   return { score: Math.min(100, Math.max(0, score)), components, confidence, missing }
 }

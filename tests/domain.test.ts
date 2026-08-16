@@ -211,3 +211,27 @@ describe('worker · cron', () => {
     }
   })
 })
+
+describe('research · el score no puede inventarse evidencia', () => {
+  it('un candidato sin ninguna señal real vale 0, no 100', () => {
+    // Antes, "novedad en el radar" bastaba para llegar a 100: siempre está
+    // disponible porque se calcula, no se observa. Un producto del que no
+    // sabemos nada debe decir que no sabemos nada.
+    const result = scoreProduct({ days_since_first_seen: 0 })
+    expect(result.score).toBe(0)
+    expect(result.confidence).toBe('baja')
+  })
+
+  it('la novedad sola nunca supera a la evidencia real', () => {
+    const nuevoSinEvidencia = scoreProduct({ days_since_first_seen: 1 })
+    const probadoYViejoEnRadar = scoreProduct({ ad_age_days: 30, days_since_first_seen: 120 })
+    expect(probadoYViejoEnRadar.score).toBeGreaterThan(nuevoSinEvidencia.score)
+  })
+
+  it('la novedad aporta como mucho unos pocos puntos', () => {
+    const conNovedad = scoreProduct({ ad_age_days: 30, days_since_first_seen: 0 })
+    const sinNovedad = scoreProduct({ ad_age_days: 30, days_since_first_seen: 365 })
+    expect(conNovedad.score - sinNovedad.score).toBeLessThanOrEqual(4)
+    expect(conNovedad.score).toBeGreaterThanOrEqual(sinNovedad.score)
+  })
+})

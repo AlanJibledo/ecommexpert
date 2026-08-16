@@ -136,6 +136,17 @@ El ocultamiento es **por permiso, no por rol**: un permiso marcado `financial` e
 columnas, no sólo páginas. Un permiso desconocido se deniega; nunca se concede por
 omisión.
 
+Hay dos guardias distintos y la diferencia importa:
+
+- `requirePermission` — para **acciones**. Lanza. Es la barrera real.
+- `requirePageAccess` — para **páginas**. Redirige a `/sin-acceso`, que nombra el permiso
+  que falta, el rol que traes y quién puede dártelo. Un 500 genérico ante una falta de
+  permiso es un error de producto: el usuario cree que algo se rompió y pide soporte por
+  algo que funcionó bien.
+
+Ocultar la entrada del menú es comodidad, no seguridad: escribir la URL a mano topa con
+el mismo guardia.
+
 ---
 
 ## 6. La lógica de negocio que da valor
@@ -156,6 +167,19 @@ vuelve al proveedor.
 También se calcula el **punto de equilibrio por orden**: cuánto puedes pagar por una
 orden tomada antes de perder dinero, dada tu efectividad actual. Es el número que un
 media buyer necesita antes de subir presupuesto y que casi ningún panel muestra.
+
+**Cómo se reparte el gasto publicitario por producto.** Meta reporta gasto por anuncio,
+nunca por producto, así que la cifra por producto es una asignación. No se hace a ojo:
+baja por el camino que sí conocemos —campaña → órdenes → producto—, repartiendo el gasto
+*medido* de cada campaña entre los productos que esa campaña vendió, en proporción al
+ingreso proyectado. Cuando una campaña vende un solo producto —lo normal en
+dropshipping— la asignación coincide exactamente con la medición y las dos tablas de la
+pantalla de rentabilidad cuadran al peso. Se reparte por ingreso proyectado y no por
+confirmado a propósito: el confirmado castigaría dos veces al producto con mala entrega.
+
+El reparto usa el método del resto mayor (`allocate`), de modo que la suma de las partes
+siempre da el total exacto. Sin eso, la utilidad de los productos sumada no cuadraría con
+la del periodo y el usuario dejaría de creerle a la pantalla —con razón.
 
 ### 6.2 Fidelidad del producto (`src/modules/creative/domain/prompt.ts`)
 
@@ -212,9 +236,13 @@ variable de entorno.
 - Endpoint único de webhooks con verificación de firma, guardado crudo e idempotencia.
 - 62 pruebas; `npm run ci` (typecheck + lint + fronteras + tests) en verde.
 
-**Con modelo de datos y manifiesto, pendiente de pantallas y sincronización completa:**
-catálogo Dropi (el job existe), órdenes y envíos, campañas de Meta (el job existe),
-radar de productos, desglose de rentabilidad por producto y campaña.
+Todas las pantallas de los siete módulos están construidas: tablero, rentabilidad por
+producto y campaña, campañas de Meta, estudio creativo, biblioteca, radar de productos,
+catálogo, órdenes y envíos, órdenes entrantes y configuración.
+
+**Pendiente:** administración de equipo desde la interfaz (hoy los usuarios se dan de
+alta con `npm run user:create`), y conectar credenciales reales para validar los
+supuestos de rutas de Dropi.
 
 ---
 
@@ -249,13 +277,15 @@ radar de productos, desglose de rentabilidad por producto y campaña.
 
 1. Conectar las credenciales reales (Meta, Dropi, Funnelish) y verificar cada `verify()`
    contra la cuenta de verdad; ajustar rutas y nombres de campo de Dropi.
-2. Pantallas de catálogo, órdenes y envíos (el modelo y el sync ya existen).
-3. Pantalla de campañas de Meta con el cruce por `utm_content` → anuncio → orden.
-4. Desglose de `DailyPnl` por producto y por campaña, con el mismo `computePnl`
-   filtrando órdenes y un `scope` distinto.
-5. Marcar en el tablero la ventana "aún liquidando" (los últimos días de COD todavía en
+2. Administración de equipo en la interfaz: invitar usuarios y cambiar roles sin
+   terminal.
+3. Marcar en el tablero la ventana "aún liquidando" (los últimos días de COD todavía en
    tránsito), para que la caída de la línea verde no se lea como derrumbe de ventas.
-6. Radar de productos con las señales que sí son viables.
+4. Acciones sobre las órdenes con novedad: hoy la pantalla las señala, pero resolverlas
+   sigue siendo trabajo en el panel de Dropi.
+5. Bajar de campaña a conjunto y anuncio en la pantalla de Meta (los datos ya se guardan
+   en los tres niveles).
+6. Conector de descubrimiento para el radar, con las fuentes que sí son viables.
 7. Decidir infraestructura y cambiar tres adaptadores.
 
 ---

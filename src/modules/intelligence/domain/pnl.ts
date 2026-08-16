@@ -143,6 +143,106 @@ export function computePnl(input: PnlInputs): PnlResult {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Reparto para el desglose por producto y por campaña
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Reparte una cantidad entera entre varias partes según sus pesos, por el
+ * método del resto mayor.
+ *
+ * Existe por una razón concreta: si cada parte se redondea por separado, la suma
+ * de las partes no da el total. En un tablero eso significa que la utilidad de
+ * los productos sumada no cuadra con la utilidad del periodo, y el usuario deja
+ * de creerle a la pantalla —con razón—. Aquí la suma siempre cuadra al centavo.
+ */
+export function allocate(totalCents: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0)
+  if (sum <= 0 || weights.length === 0) {
+    // Sin pesos no hay reparto justo posible: todo al primero es arbitrario,
+    // así que se reparte en partes iguales.
+    const base = Math.floor(totalCents / Math.max(1, weights.length))
+    const result = weights.map(() => base)
+    let left = totalCents - base * weights.length
+    for (let i = 0; left > 0; i = (i + 1) % result.length, left--) result[i]++
+    return result
+  }
+
+  const exact = weights.map((w) => (totalCents * w) / sum)
+  const floors = exact.map(Math.floor)
+  let remainder = totalCents - floors.reduce((a, b) => a + b, 0)
+
+  const order = exact
+    .map((value, index) => ({ index, frac: value - Math.floor(value) }))
+    .sort((a, b) => b.frac - a.frac)
+
+  for (const { index } of order) {
+    if (remainder <= 0) break
+    floors[index]++
+    remainder--
+  }
+  return floors
+}
+
+export interface PnlOrderLineWithProduct extends PnlOrderLine {
+  productId: string | null
+}
+
+export interface PnlOrderWithProducts extends Omit<PnlOrder, 'lines'> {
+  lines: PnlOrderLineWithProduct[]
+}
+
+/**
+ * Parte una orden multiproducto en una orden sintética por producto.
+ *
+ * El flete y el efectivo cobrado se reparten en proporción al valor de cada
+ * producto dentro de la orden: es un envío físico, no se puede duplicar su
+ * costo en cada producto ni cargárselo entero a uno.
+ *
+ * Las órdenes de un solo producto —la mayoría en dropshipping— pasan intactas.
+ */
+export function splitOrderByProduct(
+  order: PnlOrderWithProducts,
+): { productId: string; order: PnlOrder }[] {
+  const groups = new Map<string, PnlOrderLineWithProduct[]>()
+  for (const line of order.lines) {
+    if (!line.productId) continue // sin producto identificado no se puede atribuir
+    const list = groups.get(line.productId) ?? []
+    list.push(line)
+    groups.set(line.productId, list)
+  }
+  if (groups.size === 0) return []
+
+  const entries = [...groups.entries()]
+  const values = entries.map(([, lines]) =>
+    lines.reduce((sum, l) => sum + l.unitPriceCents * l.quantity, 0),
+  )
+
+  const totals = allocate(order.totalCents, values)
+  const shippings = allocate(order.shippingCents, values)
+  const discounts = allocate(order.discountCents, values)
+
+  return entries.map(([productId, lines], i) => ({
+    productId,
+    order: {
+      paymentMode: order.paymentMode,
+      totalCents: totals[i],
+      shippingCents: shippings[i],
+      discountCents: discounts[i],
+      lines,
+      shipments: order.shipments.map<PnlShipment>((shipment) => ({
+        status: shipment.status,
+        // El costo del envío se reparte una sola vez entre los productos.
+        shippingCostCents: allocate(shipment.shippingCostCents, values)[i],
+        codCollectedCents:
+          shipment.codCollectedCents === null
+            ? null
+            : allocate(shipment.codCollectedCents, values)[i],
+      })),
+    },
+  }))
+}
+
 /**
  * Punto de equilibrio: cuánto puedes pagar por una orden antes de perder dinero,
  * dada tu efectividad de entrega. Es el número que un media buyer necesita ver
