@@ -18,7 +18,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center px-6">
       <div className="animate-rise w-full max-w-[340px]">
         <div className="mb-8">
-          <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Dropship HQ</h1>
+          <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">E-CommExpert</h1>
           <p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">
             Creativos, campañas, logística y rentabilidad real en un solo lugar.
           </p>

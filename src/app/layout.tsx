@@ -25,7 +25,7 @@ const mono = IBM_Plex_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'Dropship HQ',
+  title: 'E-CommExpert',
   description:
     'Cabina de operación para dropshipping: creativos, campañas, logística y rentabilidad real.',
 }
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
 const themeScript = `
 (function () {
   try {
-    var saved = localStorage.getItem('dshq-theme');
+    var saved = localStorage.getItem('ecx-theme');
     var theme = saved || 'light';
     document.documentElement.dataset.theme = theme;
   } catch (e) {

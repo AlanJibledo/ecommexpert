@@ -26,7 +26,7 @@ export default function BienvenidaPage({
     <div className="flex min-h-screen items-center justify-center px-6 py-12">
       <div className="animate-rise w-full max-w-[380px]">
         <div className="mb-8">
-          <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Dropship HQ</h1>
+          <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">E-CommExpert</h1>
           <p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">
             Vamos a crear tu operación. Es lo único que hace falta: el sistema arranca vacío y se
             llena con tus datos reales en cuanto conectes Meta, Dropi y Funnelish.

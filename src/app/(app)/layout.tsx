@@ -56,7 +56,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
         <div className="flex items-center justify-between px-4 pb-5 pt-5">
           <Link href="/" className="min-w-0">
             <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
-              Dropship HQ
+              E-CommExpert
             </div>
             <div className="mt-0.5 truncate text-[12px] text-ink-3">{session.org.name}</div>
           </Link>

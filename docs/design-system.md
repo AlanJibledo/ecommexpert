@@ -1,4 +1,4 @@
-# Sistema visual — Dropship HQ
+# Sistema visual — E-CommExpert
 
 Documento corto y normativo. Si algo no está aquí, no forma parte del sistema.
 
@@ -48,7 +48,8 @@ producto una voz que no es la de todos los paneles.
 |---|---|---|---|
 | `ink` | `#191A1C` | `#ECEEF1` | Texto principal y cifras |
 | `ink-2` | `#5A5E66` | `#9EA5AF` | Etiquetas, descripciones |
-| `ink-3` | `#8B9098` | `#6E757F` | Metadatos, unidades, rótulos |
+| `ink-3` | `#6B7078` | `#848B95` | Metadatos, unidades, rótulos |
+| `field` | `#949086` | `#5E6570` | Contorno de controles (≥3:1, WCAG 1.4.11) |
 
 ### Acento y semántica
 
@@ -56,7 +57,7 @@ producto una voz que no es la de todos los paneles.
 |---|---|---|---|
 | `accent` | `#2557C7` | `#7BA2FF` | Enlaces, foco, estado activo |
 | `positive` | `#0D7F5F` | `#3FBF90` | Utilidad, entrega sana, verificado |
-| `caution` | `#B4690E` | `#E0A44A` | Requiere atención |
+| `caution` | `#A65D08` | `#E0A44A` | Requiere atención |
 | `negative` | `#C2410C` | `#F08055` | Pérdida, error, devolución |
 
 **Los colores semánticos no se usan como serie de gráfica.** Reutilizar el verde de
@@ -70,6 +71,14 @@ algo va bien, no «esta es la serie 2».
 
 Escala en uso: 11 · 12 · 13 · 14 · 19 · 26 px. No hay más. Si necesitas otro tamaño,
 probablemente el problema es la jerarquía, no la tipografía.
+
+### Contraste
+
+Las 38 comprobaciones de la auditoría pasan en claro y en oscuro. Tres valores se
+corrigieron con números calculados, no a ojo: `ink-3` daba 3.13:1 sobre papel cuando el
+mínimo es 4.5, `caution` daba 4.12:1, y el borde de los campos daba 1.25:1 contra el 3:1
+que exige WCAG 1.4.11. De ahí nace el token `field`, separado de `rule`: el contorno de
+un control necesita contraste, un divisor decorativo no.
 
 ### Radios
 

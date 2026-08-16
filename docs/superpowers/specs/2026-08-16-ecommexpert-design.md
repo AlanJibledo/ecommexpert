@@ -1,4 +1,4 @@
-# Dropship HQ — diseño del sistema
+# E-CommExpert — diseño del sistema
 
 **Fecha:** 16 de agosto de 2026
 **Estado:** núcleo y MVP construidos y verificados; módulos restantes con andamiaje listo

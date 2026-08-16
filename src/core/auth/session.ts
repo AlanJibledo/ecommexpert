@@ -13,7 +13,7 @@ import { SignJWT, jwtVerify } from 'jose'
  * inmediato en vez de esperar a que expire un token.
  */
 
-export const SESSION_COOKIE = 'dshq_session'
+export const SESSION_COOKIE = 'ecx_session'
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14 // 14 días
 
 export interface SessionPayload {

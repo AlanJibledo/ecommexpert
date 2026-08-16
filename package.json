@@ -1,5 +1,5 @@
 {
-  "name": "dropship-hq",
+  "name": "ecommexpert",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -51,5 +51,6 @@
     "tsx": "^4.20.7",
     "typescript": "^5",
     "vitest": "^4.1.10"
-  }
+  },
+  "description": "Cabina de operaci\u00f3n para dropshipping: creativos con IA, campa\u00f1as de Meta, log\u00edstica y la rentabilidad que de verdad entr\u00f3 al banco."
 }

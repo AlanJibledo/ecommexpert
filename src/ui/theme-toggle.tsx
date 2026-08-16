@@ -41,7 +41,7 @@ export function ThemeToggle() {
     const next: Theme = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
     try {
-      localStorage.setItem('dshq-theme', next)
+      localStorage.setItem('ecx-theme', next)
     } catch {
       // Modo privado o almacenamiento bloqueado: el cambio vale para esta sesión.
     }
