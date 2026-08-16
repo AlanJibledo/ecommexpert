@@ -1,0 +1,745 @@
+// Dropship HQ — modelo de datos
+//
+// Reglas invariantes de este schema:
+//  1. TODA tabla de negocio lleva `orgId`. Sin excepción. Es la frontera multi-tenant.
+//  2. Los datos externos se guardan crudos (`raw`) además de normalizados. Cuando un
+//     proveedor cambia su payload, se re-procesa desde `raw` sin volver a pedir nada.
+//  3. Toda entidad importada lleva `externalId` + unique(orgId, source, externalId).
+//     Eso hace los syncs idempotentes: reintentar nunca duplica.
+//  4. El dinero se guarda en centavos (Int) y con su `currency`. Nunca Float.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Prisma 7: la URL vive en prisma.config.ts y el cliente se conecta por
+// driver adapter (@prisma/adapter-pg). Ver src/core/db.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CORE — identidad, organizaciones, permisos
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  memberships  Membership[]
+  auditLogs    AuditLog[]
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships     Membership[]
+  credentials     Credential[]
+  settings        OrgSetting[]
+  auditLogs       AuditLog[]
+  jobs            Job[]
+  products        Product[]
+  briefs          CreativeBrief[]
+  generations     Generation[]
+  assets          Asset[]
+  usageRecords    UsageRecord[]
+  orders          Order[]
+  shipments       Shipment[]
+  webhookEvents   WebhookEvent[]
+  adAccounts      AdAccount[]
+  adInsights      AdInsightDaily[]
+  researchItems   ResearchProduct[]
+  dailyPnl        DailyPnl[]
+}
+
+/// Departamentos del sistema. El manifiesto de cada módulo declara a cuál pertenece.
+enum Department {
+  DIRECCION
+  MARKETING
+  PRODUCTO
+  OPERACIONES
+  FINANZAS
+}
+
+/// Roles = departamentos con poder. El RBAC deriva permisos concretos de los
+/// manifiestos; este enum sólo dice "qué sombrero trae puesto el usuario".
+enum Role {
+  OWNER // ve todo, incluida la bóveda de credenciales y la facturación
+  ADMIN // como OWNER pero no toca facturación ni puede borrar la organización
+  MEDIA_BUYER // Meta Ads + Estudio Creativo + KPIs de campaña. NO ve costo de proveedor ni margen
+  OPERATIONS // Dropi, órdenes, envíos, novedades. NO ve gasto publicitario
+  ANALYST // Investigación de producto + KPIs en lectura
+  VIEWER // sólo lectura de dashboards, sin datos financieros
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String
+  role      Role
+  createdAt DateTime @default(now())
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+  @@index([orgId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CORE — bóveda de credenciales
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum CredentialStatus {
+  UNSET // el manifiesto la pide pero nadie la ha cargado
+  OK // verificada contra la API real
+  INVALID // se cargó pero la verificación falló
+  EXPIRED // funcionó antes y dejó de funcionar
+}
+
+/// Un secreto por (organización, proveedor). El valor NUNCA se guarda en claro:
+/// AES-256-GCM con `iv` y `authTag` propios por registro. `keyVersion` permite
+/// rotar la llave maestra sin migración destructiva.
+model Credential {
+  id             String           @id @default(cuid())
+  orgId          String
+  moduleId       String // qué módulo la declaró (p.ej. "creative")
+  providerKey    String // identificador del proveedor (p.ej. "openai")
+  ciphertext     Bytes
+  iv             Bytes
+  authTag        Bytes
+  keyVersion     Int              @default(1)
+  status         CredentialStatus @default(UNSET)
+  lastVerifiedAt DateTime?
+  lastError      String?
+  /// Últimos 4 caracteres, para mostrar "sk-…a1b2" sin descifrar nada.
+  hint           String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, providerKey])
+  @@index([orgId])
+}
+
+/// Preferencias por organización declaradas en los manifiestos
+/// (p.ej. `payments.mode` = COD | PREPAID | MIXED).
+model OrgSetting {
+  id        String   @id @default(cuid())
+  orgId     String
+  key       String
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, key])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  orgId       String
+  actorUserId String?
+  action      String // "credential.updated", "generation.created", ...
+  target      String? // id de la entidad afectada
+  meta        Json?
+  ip          String?
+  createdAt   DateTime @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  actor User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CORE — cola de trabajos
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED // falló pero le quedan reintentos
+  DEAD // agotó los reintentos; requiere intervención humana
+}
+
+/// Cola en Postgres. El worker toma trabajos con FOR UPDATE SKIP LOCKED, así que
+/// pueden correr N workers sin coordinación externa. Cuando haga falta salir de
+/// aquí (Inngest, SQS), sólo cambia el adaptador de QueuePort: los handlers no.
+model Job {
+  id          String    @id @default(cuid())
+  orgId       String?
+  type        String // "creative.generate.image", "meta.sync.insights", ...
+  payload     Json
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  runAt       DateTime  @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  result      Json?
+  /// Evita encolar dos veces el mismo trabajo (p.ej. el sync horario de una cuenta).
+  dedupeKey   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([dedupeKey])
+  @@index([status, runAt])
+  @@index([orgId, type])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PRODUCTO — catálogo canónico (alimentado por Dropi o manual)
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum ProductSource {
+  DROPI
+  MANUAL
+  FUNNELISH
+}
+
+model Product {
+  id          String        @id @default(cuid())
+  orgId       String
+  source      ProductSource
+  externalId  String? // id en Dropi; null si es manual
+  sku         String?
+  name        String
+  description String?
+  category    String?
+  /// Precio de venta sugerido y costo del proveedor, en centavos.
+  priceCents  Int?
+  costCents   Int?
+  currency    String        @default("MXN")
+  imageUrls   String[]      @default([])
+  stock       Int?
+  active      Boolean       @default(true)
+  raw         Json?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  briefs      CreativeBrief[]
+  generations Generation[]
+  orderLines  OrderLine[]
+  dailyPnl    DailyPnl[]
+
+  @@unique([orgId, source, externalId])
+  @@index([orgId, active])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ESTUDIO CREATIVO — briefs, generaciones, assets
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// El encargo humano: qué producto, con qué ángulo y para qué mercado.
+/// Se separa de `Generation` porque de un mismo brief salen N generaciones
+/// (variantes, reintentos, formatos) y queremos comparar cuál rindió mejor.
+model CreativeBrief {
+  id            String   @id @default(cuid())
+  orgId         String
+  productId     String
+  angle         String // "dolor de espalda en oficinistas"
+  hooks         String[] @default([])
+  targetCountry String   @default("MX")
+  language      String   @default("es-MX")
+  notes         String?
+  createdBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  generations Generation[]
+
+  @@index([orgId, createdAt])
+}
+
+enum GenerationKind {
+  IMAGE
+  VIDEO
+}
+
+enum GenerationStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// Una llamada a un proveedor de IA. Guarda proveedor, modelo, parámetros y costo
+/// real: sin esto no puedes saber cuánto te cuesta un creativo ni poner topes.
+model Generation {
+  id          String           @id @default(cuid())
+  orgId       String
+  briefId     String?
+  productId   String?
+  kind        GenerationKind
+  provider    String // "openai" | "gemini" | "seedance" | "mock"
+  model       String
+  params      Json
+  status      GenerationStatus @default(QUEUED)
+  jobId       String?
+  costCents   Int              @default(0)
+  latencyMs   Int?
+  error       String?
+  createdBy   String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  org     Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  brief   CreativeBrief? @relation(fields: [briefId], references: [id], onDelete: SetNull)
+  product Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  assets  Asset[]
+
+  @@index([orgId, status])
+  @@index([orgId, createdAt])
+}
+
+enum AssetKind {
+  IMAGE
+  VIDEO
+}
+
+/// Formatos que Meta acepta. MASTER es la pieza 2:3 de la que se derivan los
+/// demás por recorte/outpainting — el truco que ya usa raptor para que los tres
+/// formatos sean la misma pieza y no tres imágenes distintas.
+enum AssetFormat {
+  MASTER
+  SQUARE_1_1
+  PORTRAIT_4_5
+  STORY_9_16
+  VIDEO_9_16
+  VIDEO_1_1
+}
+
+model Asset {
+  id            String      @id @default(cuid())
+  orgId         String
+  generationId  String?
+  kind          AssetKind
+  format        AssetFormat
+  width         Int
+  height        Int
+  durationMs    Int? // sólo video
+  mimeType      String
+  storageKey    String // ruta lógica; el StoragePort la resuelve
+  bytes         Int
+  sha256        String
+  /// De qué asset se derivó (la MASTER, para los recortes).
+  sourceAssetId String?
+  createdAt     DateTime    @default(now())
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  generation Generation?  @relation(fields: [generationId], references: [id], onDelete: SetNull)
+  sourceAsset Asset?      @relation("AssetDerivation", fields: [sourceAssetId], references: [id], onDelete: SetNull)
+  derivatives Asset[]     @relation("AssetDerivation")
+  ads         Ad[]
+
+  @@index([orgId, createdAt])
+  @@index([orgId, sha256])
+}
+
+/// Consumo de APIs de terceros. Alimenta el tope de gasto por organización.
+model UsageRecord {
+  id        String   @id @default(cuid())
+  orgId     String
+  moduleId  String
+  provider  String
+  model     String?
+  units     Float    @default(1) // imágenes, segundos de video, llamadas
+  costCents Int
+  refType   String? // "generation" | "sync"
+  refId     String?
+  createdAt DateTime @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@index([orgId, provider])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VENTAS Y OPERACIONES — órdenes (Funnelish) y envíos (Dropi)
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum OrderSource {
+  FUNNELISH
+  DROPI
+  MANUAL
+}
+
+enum PaymentMode {
+  COD // contra entrega: la orden NO es ingreso hasta que se entrega
+  PREPAID // pagada al momento
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  orgId         String
+  source        OrderSource
+  externalId    String
+  paymentMode   PaymentMode
+  status        OrderStatus @default(PENDING)
+  customerName  String?
+  customerPhone String?
+  customerEmail String?
+  country       String      @default("MX")
+  state         String?
+  city          String?
+  /// Totales en centavos. `total` es lo que el cliente debe pagar.
+  totalCents    Int
+  shippingCents Int         @default(0)
+  discountCents Int         @default(0)
+  currency      String      @default("MXN")
+  /// Atribución: de qué anuncio vino. Se llena con los UTM del checkout.
+  utmSource     String?
+  utmCampaign   String?
+  utmContent    String? // normalmente el ad id de Meta
+  placedAt      DateTime
+  raw           Json?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lines     OrderLine[]
+  shipments Shipment[]
+
+  @@unique([orgId, source, externalId])
+  @@index([orgId, placedAt])
+  @@index([orgId, utmContent])
+}
+
+model OrderLine {
+  id             String @id @default(cuid())
+  orderId        String
+  productId      String?
+  sku            String?
+  name           String
+  quantity       Int    @default(1)
+  unitPriceCents Int
+  /// Costo del proveedor al momento de la venta. Se congela aquí porque el
+  /// costo en el catálogo cambia y el P&L histórico no debe moverse.
+  unitCostCents  Int?
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+/// Estados de envío normalizados. Cada transportadora y cada país de Dropi usa
+/// nombres distintos; `statusRaw` conserva el original y este enum es el que
+/// consumen los KPIs.
+enum ShipmentStatus {
+  PENDING
+  GUIDE_GENERATED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  INCIDENT // "novedad" en jerga Dropi
+  RETURNED
+  CANCELLED
+}
+
+model Shipment {
+  id               String         @id @default(cuid())
+  orgId            String
+  orderId          String
+  externalId       String
+  carrier          String?
+  trackingCode     String?
+  status           ShipmentStatus @default(PENDING)
+  statusRaw        String?
+  shippingCostCents Int           @default(0)
+  /// Dinero efectivamente cobrado al entregar (COD). Null hasta que se entrega.
+  codCollectedCents Int?
+  deliveredAt      DateTime?
+  returnedAt       DateTime?
+  raw              Json?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  org    Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  order  Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events ShipmentEvent[]
+
+  @@unique([orgId, externalId])
+  @@index([orgId, status])
+}
+
+model ShipmentEvent {
+  id         String         @id @default(cuid())
+  shipmentId String
+  status     ShipmentStatus
+  statusRaw  String?
+  note       String?
+  occurredAt DateTime
+  raw        Json?
+
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, occurredAt])
+}
+
+/// Bitácora cruda de todo webhook recibido. Es la red de seguridad: si el
+/// procesamiento tenía un bug, se reprocesa desde aquí sin perder nada.
+model WebhookEvent {
+  id             String    @id @default(cuid())
+  orgId          String
+  source         String // "funnelish" | "dropi"
+  eventType      String
+  externalId     String?
+  signatureValid Boolean   @default(false)
+  payload        Json
+  processedAt    DateTime?
+  error          String?
+  receivedAt     DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, source, externalId])
+  @@index([orgId, receivedAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKETING — Meta Ads
+// ─────────────────────────────────────────────────────────────────────────────
+
+model AdAccount {
+  id         String   @id @default(cuid())
+  orgId      String
+  externalId String // act_XXXXXXXX
+  name       String
+  currency   String
+  timezone   String
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
+
+  @@unique([orgId, externalId])
+}
+
+model Campaign {
+  id          String   @id @default(cuid())
+  orgId       String
+  adAccountId String
+  externalId  String
+  name        String
+  objective   String?
+  status      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  adAccount AdAccount @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  adSets    AdSet[]
+  dailyPnl  DailyPnl[]
+
+  @@unique([orgId, externalId])
+  @@index([adAccountId])
+}
+
+model AdSet {
+  id              String   @id @default(cuid())
+  orgId           String
+  campaignId      String
+  externalId      String
+  name            String
+  status          String?
+  dailyBudgetCents Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  ads      Ad[]
+
+  @@unique([orgId, externalId])
+  @@index([campaignId])
+}
+
+model Ad {
+  id         String   @id @default(cuid())
+  orgId      String
+  adSetId    String
+  externalId String
+  name       String
+  status     String?
+  /// Si el creativo salió de nuestro Estudio, aquí se cierra el círculo:
+  /// permite responder "¿qué generación de IA produjo el anuncio ganador?".
+  assetId    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  adSet AdSet  @relation(fields: [adSetId], references: [id], onDelete: Cascade)
+  asset Asset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, externalId])
+  @@index([adSetId])
+}
+
+enum InsightLevel {
+  ACCOUNT
+  CAMPAIGN
+  ADSET
+  AD
+}
+
+/// Tabla de hechos diaria. Es la única fuente de gasto publicitario para los
+/// KPIs. Se guarda por día y por nivel para poder recalcular sin volver a
+/// pegarle a la API de Meta (que tiene rate limits agresivos).
+model AdInsightDaily {
+  id                 String       @id @default(cuid())
+  orgId              String
+  level              InsightLevel
+  entityExternalId   String
+  date               DateTime     @db.Date
+  spendCents         Int          @default(0)
+  impressions        Int          @default(0)
+  clicks             Int          @default(0)
+  reach              Int          @default(0)
+  /// Compras y valor SEGÚN META (píxel). Difiere del dato real de Dropi:
+  /// esa diferencia es justo lo que el módulo de Inteligencia expone.
+  purchases          Int          @default(0)
+  purchaseValueCents Int          @default(0)
+  currency           String       @default("MXN")
+  raw                Json?
+  syncedAt           DateTime     @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, level, entityExternalId, date])
+  @@index([orgId, date])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVESTIGACIÓN DE PRODUCTO
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum ResearchSource {
+  META_AD_LIBRARY
+  TIKTOK_CREATIVE_CENTER
+  GOOGLE_TRENDS
+  DROPI_CATALOG
+  SPY_TOOL // conector opcional; ver advertencia en el spec
+}
+
+enum ResearchStatus {
+  WATCHING
+  TESTING
+  WINNER
+  DISCARDED
+}
+
+model ResearchProduct {
+  id             String         @id @default(cuid())
+  orgId          String
+  name           String
+  normalizedName String // para deduplicar entre fuentes
+  imageUrl       String?
+  category       String?
+  status         ResearchStatus @default(WATCHING)
+  /// Score 0-100 calculado por el motor de scoring a partir de las señales.
+  score          Int            @default(0)
+  scoreBreakdown Json?
+  firstSeenAt    DateTime       @default(now())
+  lastSeenAt     DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  org     Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  signals ResearchSignal[]
+
+  @@unique([orgId, normalizedName])
+  @@index([orgId, score])
+}
+
+/// Una observación puntual de una fuente. El score nunca se calcula "en vivo":
+/// se deriva de estas señales, así que siempre es auditable y reproducible.
+model ResearchSignal {
+  id                String         @id @default(cuid())
+  researchProductId String
+  source            ResearchSource
+  metric            String // "active_ads", "ad_age_days", "trend_index", "stock_velocity"
+  value             Float
+  capturedAt        DateTime       @default(now())
+  raw               Json?
+
+  product ResearchProduct @relation(fields: [researchProductId], references: [id], onDelete: Cascade)
+
+  @@index([researchProductId, capturedAt])
+  @@index([source, metric])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INTELIGENCIA — P&L diario reconstruido
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Tabla derivada, recalculada por job. Nunca se escribe a mano.
+///
+/// La distinción clave del negocio COD: `revenueProjected` es lo que valen las
+/// órdenes tomadas; `revenueConfirmed` es lo que de verdad se cobró al entregar.
+/// El ROAS de Meta usa el primero; tu banco usa el segundo.
+model DailyPnl {
+  id    String   @id @default(cuid())
+  orgId String
+  date  DateTime @db.Date
+
+  /// Alcance de la fila: "ALL:ALL" para el total del día, o
+  /// "<productId>:<campaignId>" para el desglose.
+  ///
+  /// Existe porque un UNIQUE con columnas NULL no deduplica en Postgres
+  /// (NULL nunca es igual a NULL), así que `@@unique([orgId, date, productId,
+  /// campaignId])` habría dejado crecer filas duplicadas del total en silencio.
+  /// Esta columna hace la clave explícita y no nula.
+  scope String @default("ALL:ALL")
+
+  productId  String?
+  campaignId String?
+  adSpendCents          Int      @default(0)
+  ordersCount           Int      @default(0)
+  deliveredCount        Int      @default(0)
+  returnedCount         Int      @default(0)
+  revenueProjectedCents Int      @default(0)
+  revenueConfirmedCents Int      @default(0)
+  cogsCents             Int      @default(0)
+  shippingCents         Int      @default(0)
+  returnCostCents       Int      @default(0)
+  netProfitCents        Int      @default(0)
+  /// Efectividad de entrega = entregados / (entregados + devueltos). El KPI rey
+  /// del COD: bajo 70% casi ninguna operación es rentable.
+  deliveryRate          Float?
+  currency              String   @default("MXN")
+  computedAt            DateTime @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  product  Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  campaign Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, date, scope])
+  @@index([orgId, date])
+}

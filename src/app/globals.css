@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+
+/**
+ * Sistema visual: cabina de operación, no landing page.
+ *
+ * Fondo oscuro por defecto porque es una herramienta que se mira durante horas
+ * y en la que el dato manda: los números y las imágenes generadas tienen que
+ * ser lo más brillante de la pantalla. Todo lo demás se aparta.
+ */
+
+@theme {
+  --color-canvas: #0b0d11;
+  --color-surface: #14171d;
+  --color-surface-2: #1b1f27;
+  --color-line: #262c37;
+  --color-line-soft: #1e232c;
+
+  --color-ink: #e9edf3;
+  --color-ink-dim: #97a1b0;
+  --color-ink-faint: #656e7d;
+
+  --color-accent: #4f7cff;
+  --color-accent-soft: #1c2a52;
+  --color-good: #22c07d;
+  --color-warn: #e8a33d;
+  --color-bad: #f2545b;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+/* Las cifras se leen mejor tabulares: las columnas no bailan al actualizarse. */
+.numeric {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+::selection {
+  background: var(--color-accent-soft);
+}
+
+/* Barras de desplazamiento discretas para no romper la densidad. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
