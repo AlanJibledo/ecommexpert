@@ -79,7 +79,7 @@ function BreakdownTable({ rows, firstColumn }: { rows: PnlRow[]; firstColumn: st
   const maxRevenue = Math.max(...rows.map((r) => r.revenueConfirmedCents), 1)
 
   return (
-    <Table>
+    <Table label={`Rentabilidad por ${firstColumn.toLowerCase()}: órdenes, entrega, ingreso cobrado, gasto, costos, utilidad, margen y ROAS real`}>
       <THead>
         <Th>{firstColumn}</Th>
         <Th align="right">Órdenes</Th>

@@ -33,15 +33,19 @@ export function SyncButton({
         <Icon name="ArrowClockwise" className={`size-3.5 ${pending ? 'animate-spin' : ''}`} />
         {pending ? 'Encolando…' : label}
       </Button>
-      {result && (
-        <p
-          className={`animate-fade max-w-[34ch] text-right text-[12px] leading-snug ${
-            result.ok ? 'text-positive' : 'text-negative'
-          }`}
-        >
-          {result.message}
-        </p>
-      )}
+      {/* Región viva: sin esto, quien usa lector de pantalla pulsa el botón y no
+          se entera de si faltaba una credencial (WCAG 4.1.3). */}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {result && (
+          <p
+            className={`animate-fade max-w-[34ch] text-right text-[12px] leading-snug ${
+              result.ok ? 'text-positive' : 'text-negative'
+            }`}
+          >
+            {result.message}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

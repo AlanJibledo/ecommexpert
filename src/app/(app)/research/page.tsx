@@ -1,9 +1,12 @@
+import Link from 'next/link'
 import { db } from '@/core/db'
 import { requirePageAccess } from '@/lib/session'
 import type { ScoreResult } from '@/modules/research/domain/scoring'
-import { Empty, Metric, MetricRow, Section, Tag, count } from '@/ui/primitives'
+import { ensureResearchConfig } from '@/modules/research/module'
+import { Empty, Metric, MetricRow, Note, Section, Tag, count } from '@/ui/primitives'
 import { Bar, PageHeader, TBody, Table, Td, THead, Th, Tr } from '@/ui/table'
 import { SyncButton } from '../sync-button'
+import { PulseFeed } from './pulse-feed'
 
 /**
  * Radar de productos.
@@ -31,6 +34,14 @@ const CONFIDENCE_TONE = { alta: 'positive', media: 'caution', baja: 'negative' }
 
 export default async function ResearchPage() {
   const session = await requirePageAccess('research.view')
+  await ensureResearchConfig(session.org.id)
+
+  const sources = await db.researchSourceConfig.findMany({
+    where: { orgId: session.org.id },
+    orderBy: { label: 'asc' },
+  })
+  const sourceLabels = Object.fromEntries(sources.map((s) => [s.key, s.label]))
+  const activeSources = sources.filter((s) => s.enabled)
 
   const candidates = await db.researchProduct.findMany({
     where: { orgId: session.org.id },
@@ -82,12 +93,71 @@ export default async function ResearchPage() {
             />
           </MetricRow>
 
-          <div className="mt-8">
+          {/* En qué se basa el radar. Va arriba y no escondido: un score sin
+              sus fuentes a la vista es un oráculo. */}
+          <div className="mt-10">
             <Section
-              note="Un candidato sin señales de evidencia vale 0, no 100: la novedad en el radar aporta como mucho tres puntos."
+              title="En qué se basa"
+              note="Sólo cuentan las fuentes activas. Las apagadas no aportan señal y el score se reescala sobre el resto."
+              actions={
+                <Link
+                  href="/research/fuentes"
+                  className="text-[12px] text-ink-2 underline decoration-rule underline-offset-4 transition-colors hover:text-ink"
+                >
+                  Configurar fuentes y factores
+                </Link>
+              }
               index={4}
             >
-              <Table>
+              {activeSources.length === 0 ? (
+                <Note tone="caution">
+                  No hay ninguna fuente activa: el radar no puede puntuar nada. Enciende al menos
+                  una en Fuentes y factores.
+                </Note>
+              ) : (
+                <ul className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {activeSources.map((source) => (
+                    <li key={source.id}>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-[13px] font-medium text-ink">{source.label}</span>
+                        <span className="figure text-[11px] text-ink-3">
+                          confianza {Math.round(source.trust * 100)}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[12px] leading-snug text-ink-3">
+                        {source.description}
+                      </p>
+                      {source.caveat && (
+                        <p className="mt-1 text-[11px] leading-snug text-caution">
+                          {source.caveat}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          </div>
+
+          <div className="mt-10">
+            <PulseFeed sourceLabels={sourceLabels} />
+          </div>
+
+          <div className="mt-10">
+            <Section
+              title="Candidatos"
+              note="Un candidato sin señales de evidencia vale 0, no 100: la novedad en el radar aporta como mucho tres puntos."
+              actions={
+                <Link
+                  href="/research/fuentes"
+                  className="text-[12px] text-ink-2 underline decoration-rule underline-offset-4 transition-colors hover:text-ink"
+                >
+                  Fuentes y factores
+                </Link>
+              }
+              index={5}
+            >
+              <Table label="Candidatos del radar con su score, confianza y señales">
                 <THead>
                   <Th width="44px">{''}</Th>
                   <Th>Producto</Th>

@@ -14,7 +14,6 @@
     "validate:boundaries": "node scripts/validate-boundaries.mjs",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "db:seed": "tsx scripts/seed.ts",
     "ci": "npm run typecheck && npm run lint && npm run validate:boundaries && npm run test",
     "user:create": "tsx scripts/create-user.ts"
   },

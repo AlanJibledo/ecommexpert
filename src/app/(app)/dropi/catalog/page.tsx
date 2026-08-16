@@ -77,7 +77,7 @@ export default async function CatalogPage() {
 
           <div className="mt-8">
             <Section index={4}>
-              <Table>
+              <Table label="Catálogo de productos con precio, stock y estado">
                 <THead>
                   <Th width="44px">{''}</Th>
                   <Th>Producto</Th>

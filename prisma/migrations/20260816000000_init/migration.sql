@@ -44,7 +44,7 @@ CREATE TYPE "ShipmentStatus" AS ENUM ('PENDING', 'GUIDE_GENERATED', 'PICKED_UP',
 CREATE TYPE "InsightLevel" AS ENUM ('ACCOUNT', 'CAMPAIGN', 'ADSET', 'AD');
 
 -- CreateEnum
-CREATE TYPE "ResearchSource" AS ENUM ('META_AD_LIBRARY', 'TIKTOK_CREATIVE_CENTER', 'GOOGLE_TRENDS', 'DROPI_CATALOG', 'SPY_TOOL');
+CREATE TYPE "SourceKind" AS ENUM ('AUTOMATIC', 'MANUAL', 'EXTERNAL');
 
 -- CreateEnum
 CREATE TYPE "ResearchStatus" AS ENUM ('WATCHING', 'TESTING', 'WINNER', 'DISCARDED');
@@ -112,6 +112,18 @@ CREATE TABLE "OrgSetting" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "OrgSetting_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "UserPreference" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "orgId" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "value" JSONB NOT NULL,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "UserPreference_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -421,6 +433,42 @@ CREATE TABLE "AdInsightDaily" (
 );
 
 -- CreateTable
+CREATE TABLE "ResearchSourceConfig" (
+    "id" TEXT NOT NULL,
+    "orgId" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "kind" "SourceKind" NOT NULL DEFAULT 'AUTOMATIC',
+    "enabled" BOOLEAN NOT NULL DEFAULT true,
+    "trust" DOUBLE PRECISION NOT NULL DEFAULT 1,
+    "builtIn" BOOLEAN NOT NULL DEFAULT false,
+    "caveat" TEXT,
+    "config" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ResearchSourceConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ResearchFactorConfig" (
+    "id" TEXT NOT NULL,
+    "orgId" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "weight" DOUBLE PRECISION NOT NULL DEFAULT 0.1,
+    "enabled" BOOLEAN NOT NULL DEFAULT true,
+    "builtIn" BOOLEAN NOT NULL DEFAULT false,
+    "sourceKey" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ResearchFactorConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "ResearchProduct" (
     "id" TEXT NOT NULL,
     "orgId" TEXT NOT NULL,
@@ -442,10 +490,12 @@ CREATE TABLE "ResearchProduct" (
 -- CreateTable
 CREATE TABLE "ResearchSignal" (
     "id" TEXT NOT NULL,
+    "orgId" TEXT NOT NULL,
     "researchProductId" TEXT NOT NULL,
-    "source" "ResearchSource" NOT NULL,
+    "sourceKey" TEXT NOT NULL,
     "metric" TEXT NOT NULL,
     "value" DOUBLE PRECISION NOT NULL,
+    "note" TEXT,
     "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "raw" JSONB,
 
@@ -497,6 +547,9 @@ CREATE UNIQUE INDEX "Credential_orgId_providerKey_key" ON "Credential"("orgId", 
 
 -- CreateIndex
 CREATE UNIQUE INDEX "OrgSetting_orgId_key_key" ON "OrgSetting"("orgId", "key");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "UserPreference_userId_orgId_key_key" ON "UserPreference"("userId", "orgId", "key");
 
 -- CreateIndex
 CREATE INDEX "AuditLog_orgId_createdAt_idx" ON "AuditLog"("orgId", "createdAt");
@@ -592,6 +645,12 @@ CREATE INDEX "AdInsightDaily_orgId_date_idx" ON "AdInsightDaily"("orgId", "date"
 CREATE UNIQUE INDEX "AdInsightDaily_orgId_level_entityExternalId_date_key" ON "AdInsightDaily"("orgId", "level", "entityExternalId", "date");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "ResearchSourceConfig_orgId_key_key" ON "ResearchSourceConfig"("orgId", "key");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ResearchFactorConfig_orgId_key_key" ON "ResearchFactorConfig"("orgId", "key");
+
+-- CreateIndex
 CREATE INDEX "ResearchProduct_orgId_score_idx" ON "ResearchProduct"("orgId", "score");
 
 -- CreateIndex
@@ -601,7 +660,10 @@ CREATE UNIQUE INDEX "ResearchProduct_orgId_normalizedName_key" ON "ResearchProdu
 CREATE INDEX "ResearchSignal_researchProductId_capturedAt_idx" ON "ResearchSignal"("researchProductId", "capturedAt");
 
 -- CreateIndex
-CREATE INDEX "ResearchSignal_source_metric_idx" ON "ResearchSignal"("source", "metric");
+CREATE INDEX "ResearchSignal_sourceKey_metric_idx" ON "ResearchSignal"("sourceKey", "metric");
+
+-- CreateIndex
+CREATE INDEX "ResearchSignal_orgId_capturedAt_idx" ON "ResearchSignal"("orgId", "capturedAt");
 
 -- CreateIndex
 CREATE INDEX "DailyPnl_orgId_date_idx" ON "DailyPnl"("orgId", "date");
@@ -620,6 +682,12 @@ ALTER TABLE "Credential" ADD CONSTRAINT "Credential_orgId_fkey" FOREIGN KEY ("or
 
 -- AddForeignKey
 ALTER TABLE "OrgSetting" ADD CONSTRAINT "OrgSetting_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "UserPreference" ADD CONSTRAINT "UserPreference_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "UserPreference" ADD CONSTRAINT "UserPreference_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -698,6 +766,12 @@ ALTER TABLE "Ad" ADD CONSTRAINT "Ad_assetId_fkey" FOREIGN KEY ("assetId") REFERE
 
 -- AddForeignKey
 ALTER TABLE "AdInsightDaily" ADD CONSTRAINT "AdInsightDaily_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ResearchSourceConfig" ADD CONSTRAINT "ResearchSourceConfig_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ResearchFactorConfig" ADD CONSTRAINT "ResearchFactorConfig_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "ResearchProduct" ADD CONSTRAINT "ResearchProduct_orgId_fkey" FOREIGN KEY ("orgId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;

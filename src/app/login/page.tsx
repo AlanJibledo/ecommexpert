@@ -1,7 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
-import { Button, Field, Note, inputClass } from '@/ui/primitives'
+import { Button, Field, Note, fieldProps, inputClass } from '@/ui/primitives'
 import { login, type LoginState } from './actions'
 
 /**
@@ -28,8 +28,9 @@ export default function LoginPage() {
           action={action}
           className="space-y-4 rounded-md border border-rule bg-raised p-6 shadow-[0_1px_2px_rgba(20,20,20,0.03)]"
         >
-          <Field label="Correo">
+          <Field id="login-email" label="Correo">
             <input
+              {...fieldProps('login-email', {})}
               name="email"
               type="email"
               autoComplete="email"
@@ -39,8 +40,9 @@ export default function LoginPage() {
             />
           </Field>
 
-          <Field label="Contraseña">
+          <Field id="login-password" label="Contraseña">
             <input
+              {...fieldProps('login-password', {})}
               name="password"
               type="password"
               autoComplete="current-password"
@@ -49,7 +51,9 @@ export default function LoginPage() {
             />
           </Field>
 
-          {state.error && <Note tone="negative">{state.error}</Note>}
+          <div role="alert" aria-live="assertive">
+            {state.error && <Note tone="negative">{state.error}</Note>}
+          </div>
 
           <Button type="submit" variant="primary" className="w-full" disabled={pending}>
             {pending ? 'Entrando…' : 'Entrar'}

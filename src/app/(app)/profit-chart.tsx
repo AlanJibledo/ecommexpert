@@ -98,7 +98,14 @@ function ChartTooltip({
 export function ProfitChart({ data }: { data: ProfitPoint[] }) {
   return (
     <div>
-      <div className="h-[260px] w-full">
+      {/* La gráfica es una imagen para tecnología asistiva: se le da un nombre y
+          se remite a la tabla de datos que hay debajo, que es la versión
+          navegable del mismo contenido (WCAG 1.1.1). */}
+      <div
+        role="img"
+        aria-label="Gráfica de líneas: ingreso confirmado, ingreso proyectado por Meta y gasto en anuncios, día a día durante los últimos 30 días. Los mismos datos están en la tabla que sigue."
+        className="h-[260px] w-full"
+      >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 6, right: 6, bottom: 0, left: -14 }}>
             <CartesianGrid stroke="var(--color-rule)" strokeDasharray="2 5" vertical={false} />

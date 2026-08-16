@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/session'
+import { isSingleUserMode } from '@/core/auth/mode'
 import { DEPARTMENT_LABEL } from '@/core/registry/registry'
 import { ROLE_LABEL } from '@/core/rbac'
 import { registry } from '@/modules'
@@ -20,15 +21,38 @@ import { UserMenu } from './user-menu'
  * Ninguna ruta está escrita a mano: sale de `registry.navigation()` filtrada por
  * los permisos del rol.
  */
+/**
+ * Todo lo que cuelga de aquí se renderiza por petición.
+ *
+ * Antes lo garantizaba `cookies()`, que vuelve dinámica cualquier página que lo
+ * toque. En modo de un solo usuario no se lee ninguna cookie, así que Next
+ * intentaba prerenderizar estas pantallas en el build y pegarle a una base de
+ * datos que ahí no existe. Se declara explícito en lugar de depender de un
+ * efecto secundario.
+ */
+export const dynamic = 'force-dynamic'
+
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
   const session = await getSession()
-  if (!session) redirect('/login')
+  if (!session) {
+    // En modo de un solo usuario no hay a dónde iniciar sesión: lo que falta es
+    // la organización. Se manda a crearla en vez de a una pantalla de login que
+    // no serviría de nada.
+    redirect(isSingleUserMode() ? '/bienvenida' : '/login')
+  }
 
   const groups = registry.navigation()
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 flex h-screen w-[228px] shrink-0 flex-col border-r border-rule">
+      <a href="#contenido" className="skip-link">
+        Saltar al contenido
+      </a>
+
+      <aside
+        aria-label="Navegación principal"
+        className="sticky top-0 flex h-screen w-[228px] shrink-0 flex-col border-r border-rule"
+      >
         <div className="flex items-center justify-between px-4 pb-5 pt-5">
           <Link href="/" className="min-w-0">
             <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
@@ -76,11 +100,15 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
             <Icon name="SlidersHorizontal" className="size-[17px] text-ink-3" />
             Configuración
           </Link>
-          <UserMenu name={session.user.name} role={ROLE_LABEL[session.actor.role]} />
+          <UserMenu
+            name={session.user.name}
+            role={ROLE_LABEL[session.actor.role]}
+            canSignOut={!session.implicit}
+          />
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1">
+      <main id="contenido" className="min-w-0 flex-1">
         <div className="mx-auto max-w-[1400px] px-8 py-8">{children}</div>
       </main>
     </div>

@@ -163,7 +163,7 @@ export function Button({
 }) {
   const variantClass = {
     default:
-      'border-rule bg-raised text-ink hover:border-ink-3 hover:bg-sunken active:translate-y-px',
+      'border-field bg-raised text-ink hover:border-ink-2 hover:bg-sunken active:translate-y-px',
     primary:
       'border-ink bg-ink text-paper hover:opacity-90 active:translate-y-px',
     quiet:
@@ -175,7 +175,9 @@ export function Button({
   return (
     <button
       className={clsx(
-        'inline-flex items-center justify-center gap-2 rounded-sm border px-3 py-1.5',
+        // min-h-9 (36px): por encima del mínimo de 24×24 que exige WCAG 2.2 y
+        // cómodo para tocar sin inflar la densidad de la interfaz.
+        'inline-flex min-h-9 items-center justify-center gap-2 rounded-sm border px-3 py-1.5',
         'text-[13px] font-medium',
         'transition-[background-color,border-color,opacity,transform] duration-[130ms] ease-[var(--ease-out-soft)]',
         'disabled:pointer-events-none disabled:opacity-45',
@@ -191,33 +193,72 @@ export function Button({
 
 // ── Formularios ───────────────────────────────────────────────────────────────
 
+/**
+ * Campo de formulario.
+ *
+ * `id` es obligatorio y no opcional a propósito: de él se derivan los ids de la
+ * ayuda y del error para conectarlos con `aria-describedby`. Sin esa conexión,
+ * un lector de pantalla anuncia el campo y se calla: el usuario oye «API key»
+ * pero no «debe empezar con sk-», ni el mensaje de error cuando falla
+ * (WCAG 3.3.1 y 3.3.2).
+ *
+ * El children recibe las props de accesibilidad ya calculadas mediante
+ * `fieldProps`, para que ningún llamador tenga que acordarse de ponerlas.
+ */
+export function fieldProps(id: string, options: { help?: unknown; error?: unknown }) {
+  const described = [options.help ? `${id}-help` : null, options.error ? `${id}-error` : null]
+    .filter(Boolean)
+    .join(' ')
+  return {
+    id,
+    'aria-invalid': options.error ? (true as const) : undefined,
+    'aria-describedby': described || undefined,
+  }
+}
+
 export function Field({
+  id,
   label,
   help,
   error,
   children,
 }: {
+  id: string
   label: string
   help?: ReactNode
   error?: ReactNode
   children: ReactNode
 }) {
   return (
-    <label className="block">
-      <span className="mb-1.5 block text-[13px] font-medium text-ink">{label}</span>
+    <div className="block">
+      <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium text-ink">
+        {label}
+      </label>
       {children}
-      {help && !error && <span className="mt-1.5 block text-[12px] text-ink-3">{help}</span>}
-      {error && <span className="mt-1.5 block text-[12px] text-negative">{error}</span>}
-    </label>
+      {help && !error && (
+        <span id={`${id}-help`} className="mt-1.5 block text-[12px] text-ink-3">
+          {help}
+        </span>
+      )}
+      {error && (
+        <span id={`${id}-error`} className="mt-1.5 block text-[12px] text-negative">
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
 export const inputClass = clsx(
-  'w-full rounded-sm border border-rule bg-paper px-3 py-2 text-[13px] text-ink',
+  // `border-field` y no `border-rule`: el contorno de un control necesita 3:1
+  // contra el fondo (WCAG 1.4.11) y la regla decorativa da 1.25:1.
+  'w-full rounded-sm border border-field bg-paper px-3 py-2 text-[13px] text-ink',
   'placeholder:text-ink-3',
   'transition-[border-color,box-shadow] duration-[130ms] ease-[var(--ease-out-soft)]',
-  'hover:border-ink-3',
-  'focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15',
+  'hover:border-ink-2',
+  'focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25',
+  'disabled:cursor-not-allowed disabled:opacity-60',
+  'aria-invalid:border-negative',
 )
 
 // ── Estados vacíos y avisos ───────────────────────────────────────────────────

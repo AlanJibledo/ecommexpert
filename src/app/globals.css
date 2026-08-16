@@ -28,20 +28,26 @@
   --color-paper: #fcfcfb; /* fondo de la aplicación */
   --color-raised: #ffffff; /* lo que de verdad flota sobre el papel */
   --color-sunken: #f5f4f1; /* zonas hundidas: cabeceras de tabla, código */
-  --color-rule: #e6e3dd; /* regla estándar de 1px */
+  --color-rule: #e6e3dd; /* regla estándar de 1px, decorativa */
   --color-rule-soft: #efede8; /* separadores internos, más callados */
+
+  /* Borde de CONTROLES (campos, botones). Es más oscuro que `rule` a propósito:
+     WCAG 1.4.11 exige 3:1 para el contorno de un componente de interfaz, y la
+     regla decorativa da 1.25:1. Separarlos permite que los divisores sigan
+     siendo discretos sin incumplir. */
+  --color-field: #949086;
 
   /* ── Tinta ──────────────────────────────────────────────────────────────── */
   --color-ink: #191a1c; /* texto principal y cifras */
   --color-ink-2: #5a5e66; /* secundario: etiquetas, descripciones */
-  --color-ink-3: #8b9098; /* terciario: metadatos, unidades */
+  --color-ink-3: #6b7078; /* terciario: metadatos, unidades */
 
   /* ── Acento y semántica ─────────────────────────────────────────────────── */
   --color-accent: #2557c7;
   --color-accent-weak: #eef2fd;
   --color-positive: #0d7f5f;
   --color-positive-weak: #e9f5f0;
-  --color-caution: #b4690e;
+  --color-caution: #a65d08;
   --color-caution-weak: #fdf3e5;
   --color-negative: #c2410c;
   --color-negative-weak: #fdefe8;
@@ -92,10 +98,11 @@
   --color-sunken: #1e2126;
   --color-rule: #2a2e35;
   --color-rule-soft: #23262c;
+  --color-field: #5e6570;
 
   --color-ink: #eceef1;
   --color-ink-2: #9ea5af;
-  --color-ink-3: #6e757f;
+  --color-ink-3: #848b95;
 
   --color-accent: #7ba2ff;
   --color-accent-weak: #1a2440;
@@ -213,6 +220,31 @@ body {
   *::after {
     transition-duration: 1ms !important;
   }
+}
+
+/**
+ * Enlace de salto al contenido.
+ *
+ * Es el primer elemento enfocable de la página: quien navega con teclado no
+ * debería tener que tabular por doce entradas de menú en cada pantalla
+ * (WCAG 2.4.1). Invisible hasta que recibe foco.
+ */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 100;
+  border-radius: var(--radius-sm);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: top var(--dur-base) var(--ease-out-soft);
+}
+
+.skip-link:focus {
+  top: 8px;
 }
 
 /* Foco visible y consistente: nunca se elimina, se diseña. */

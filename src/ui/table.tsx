@@ -12,13 +12,32 @@ import { stagger } from './primitives'
  * horizontal.
  */
 
-export function Table({ children, className }: { children: ReactNode; className?: string }) {
+export function Table({
+  children,
+  className,
+  label,
+}: {
+  children: ReactNode
+  className?: string
+  /** Descripción de la tabla. Se rinde como `<caption>` sólo para lectores. */
+  label?: string
+}) {
   return (
-    <div className={clsx('-mx-1 overflow-x-auto px-1', className)}>
+    // `tabIndex` y `role="region"`: si la tabla desborda, quien navega con
+    // teclado debe poder desplazarla sin ratón (WCAG 2.1.1).
+    <div
+      className={clsx('-mx-1 overflow-x-auto px-1 focus-visible:outline-2', className)}
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+    >
       {/* `min-w-full` y no `min-w-max`: con max-content la tabla se declara más
           ancha que el contenedor aunque quepa, y aparece una barra de
           desplazamiento fantasma. Así sólo desplaza cuando de verdad no cabe. */}
-      <table className="w-full min-w-full border-collapse text-[13px]">{children}</table>
+      <table className="w-full min-w-full border-collapse text-[13px]">
+        {label && <caption className="sr-only">{label}</caption>}
+        {children}
+      </table>
     </div>
   )
 }

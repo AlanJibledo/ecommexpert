@@ -2,7 +2,7 @@
 
 import { useActionState, useState, useTransition } from 'react'
 import type { CredentialSummary } from '@/core/credentials/service'
-import { Button, Field, Note, Panel, Tag, inputClass } from '@/ui/primitives'
+import { Button, Field, Note, Panel, Tag, fieldProps, inputClass } from '@/ui/primitives'
 import { Icon } from '@/ui/icon'
 import { removeCredential, saveCredential, testCredential, type CredentialFormState } from './actions'
 
@@ -82,18 +82,27 @@ export function CredentialCard({
       <form action={action} className="flex flex-1 flex-col gap-3.5">
         <input type="hidden" name="providerKey" value={credential.key} />
 
-        {credential.fields.map((field) => (
+        {credential.fields.map((field) => {
+          // Id único en toda la página: varios conectores declaran un campo
+          // llamado "apiKey" y un id repetido rompe la asociación de la
+          // etiqueta con su campo.
+          const fieldId = `${credential.key}-${field.name}`
+          const help =
+            field.type === 'secret' && credential.configured
+              ? `Guardado: ${credential.hint ?? '••••'}. Déjalo vacío para no cambiarlo.`
+              : field.help
+          const error = state.fieldErrors?.[field.name]
+
+          return (
           <Field
             key={field.name}
+            id={fieldId}
             label={field.label}
-            help={
-              field.type === 'secret' && credential.configured
-                ? `Guardado: ${credential.hint ?? '••••'}. Déjalo vacío para no cambiarlo.`
-                : field.help
-            }
-            error={state.fieldErrors?.[field.name]}
+            help={help}
+            error={error}
           >
             <input
+              {...fieldProps(fieldId, { help, error })}
               name={field.name}
               type={field.type === 'secret' ? 'password' : 'text'}
               autoComplete="off"
@@ -102,7 +111,8 @@ export function CredentialCard({
               className={inputClass}
             />
           </Field>
-        ))}
+          )
+        })}
 
         {webhookUrl && (
           <div>
@@ -113,10 +123,14 @@ export function CredentialCard({
           </div>
         )}
 
-        {state.message && <Note tone={state.ok ? 'positive' : 'negative'}>{state.message}</Note>}
-        {testResult && (
-          <Note tone={testResult.ok ? 'positive' : 'negative'}>{testResult.detail}</Note>
-        )}
+        {/* Región viva: el resultado de guardar o probar llega de forma asíncrona
+            y sin esto un lector de pantalla nunca lo anunciaría (WCAG 4.1.3). */}
+        <div role="status" aria-live="polite" className="empty:hidden">
+          {state.message && <Note tone={state.ok ? 'positive' : 'negative'}>{state.message}</Note>}
+          {testResult && (
+            <Note tone={testResult.ok ? 'positive' : 'negative'}>{testResult.detail}</Note>
+          )}
+        </div>
         {credential.lastError && !state.message && !testResult && (
           <Note tone="negative">Último error: {credential.lastError}</Note>
         )}

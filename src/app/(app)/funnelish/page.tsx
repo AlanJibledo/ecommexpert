@@ -73,7 +73,7 @@ export default async function FunnelishPage() {
 
             <div className="mt-8">
               <Section index={4}>
-                <Table>
+                <Table label="Eventos de webhook recibidos con su firma y estado de procesamiento">
                   <THead>
                     <Th>Recibido</Th>
                     <Th>Origen</Th>

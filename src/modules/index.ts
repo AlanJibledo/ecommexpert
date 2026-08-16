@@ -4,6 +4,7 @@ import { dropiModule } from './dropi/module'
 import { funnelishModule } from './funnelish/module'
 import { intelligenceModule } from './intelligence/module'
 import { metaAdsModule } from './meta-ads/module'
+import { pricingModule } from './pricing/module'
 import { researchModule } from './research/module'
 
 /**
@@ -22,6 +23,7 @@ export const registry = new ModuleRegistry([
   creativeModule,
   researchModule,
   dropiModule,
+  pricingModule,
   funnelishModule,
 ])
 
@@ -31,5 +33,6 @@ export {
   funnelishModule,
   intelligenceModule,
   metaAdsModule,
+  pricingModule,
   researchModule,
 }

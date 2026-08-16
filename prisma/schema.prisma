@@ -32,6 +32,7 @@ model User {
   updatedAt    DateTime     @updatedAt
   memberships  Membership[]
   auditLogs    AuditLog[]
+  preferences  UserPreference[]
 }
 
 model Organization {
@@ -57,6 +58,9 @@ model Organization {
   adAccounts      AdAccount[]
   adInsights      AdInsightDaily[]
   researchItems   ResearchProduct[]
+  researchSources ResearchSourceConfig[]
+  researchFactors ResearchFactorConfig[]
+  preferences     UserPreference[]
   dailyPnl        DailyPnl[]
 }
 
@@ -143,6 +147,26 @@ model OrgSetting {
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@unique([orgId, key])
+}
+
+/// Preferencias de INTERFAZ por persona y organización: qué columnas quiere ver
+/// en cada tabla, qué orden, qué densidad.
+///
+/// Separadas de `OrgSetting` a propósito: una preferencia de columnas es
+/// personal —el dueño y el media buyer no miran lo mismo— y guardarla en la
+/// organización haría que uno le cambiara la vista al otro.
+model UserPreference {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String
+  key       String // "meta.columns", "orders.pageSize", ...
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId, key])
 }
 
 model AuditLog {
@@ -640,12 +664,71 @@ model AdInsightDaily {
 // INVESTIGACIÓN DE PRODUCTO
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum ResearchSource {
-  META_AD_LIBRARY
-  TIKTOK_CREATIVE_CENTER
-  GOOGLE_TRENDS
-  DROPI_CATALOG
-  SPY_TOOL // conector opcional; ver advertencia en el spec
+/// De dónde puede venir una señal.
+///
+/// `kind` distingue lo que el sistema recoge solo de lo que carga una persona,
+/// y eso importa al leer un score: una señal manual vale lo que valga quien la
+/// escribió.
+enum SourceKind {
+  AUTOMATIC // la trae un job del sistema
+  MANUAL // la carga una persona
+  EXTERNAL // conector de terceros bajo responsabilidad del cliente
+}
+
+/// Fuente de señales, CONFIGURABLE por organización.
+///
+/// Antes esto era un enum cerrado de cinco valores. Se abrió a tabla porque la
+/// pregunta «¿en qué se basa esta predicción?» sólo tiene buena respuesta si el
+/// usuario puede ver la lista, apagar lo que no le sirve y añadir lo suyo.
+///
+/// `trust` (0-1) pondera la señal por la confianza que merece su origen: una
+/// observación manual y una lectura automática no deberían pesar igual.
+model ResearchSourceConfig {
+  id          String     @id @default(cuid())
+  orgId       String
+  key         String // "meta_ad_library", "tiktok_creative_center", ...
+  label       String
+  description String
+  kind        SourceKind @default(AUTOMATIC)
+  enabled     Boolean    @default(true)
+  trust       Float      @default(1)
+  /// Marca las fuentes que el sistema conoce de fábrica. Las creadas por el
+  /// usuario van en false y se pueden borrar.
+  builtIn     Boolean    @default(false)
+  /// Aviso a mostrar en la interfaz (ej. limitaciones legales o de API).
+  caveat      String?
+  config      Json?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, key])
+}
+
+/// Factor del score, con su peso ajustable por organización.
+///
+/// El motor trae pesos por defecto razonados; esta tabla permite que cada
+/// operación los mueva —hay negocios donde la rotación de catálogo dice más que
+/// la antigüedad del anuncio— sin tocar código.
+model ResearchFactorConfig {
+  id          String   @id @default(cuid())
+  orgId       String
+  key         String // "ad_age_days", "stock_velocity", ...
+  label       String
+  description String
+  /// Peso relativo. Se normaliza al calcular, así que no tiene que sumar 1.
+  weight      Float    @default(0.1)
+  enabled     Boolean  @default(true)
+  builtIn     Boolean  @default(false)
+  /// Qué fuente alimenta este factor, si aplica.
+  sourceKey   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, key])
 }
 
 enum ResearchStatus {
@@ -681,18 +764,26 @@ model ResearchProduct {
 /// Una observación puntual de una fuente. El score nunca se calcula "en vivo":
 /// se deriva de estas señales, así que siempre es auditable y reproducible.
 model ResearchSignal {
-  id                String         @id @default(cuid())
+  id                String   @id @default(cuid())
+  orgId             String
   researchProductId String
-  source            ResearchSource
-  metric            String // "active_ads", "ad_age_days", "trend_index", "stock_velocity"
+  /// Clave de la fuente. Texto libre y no enum: las fuentes se configuran y se
+  /// añaden desde la interfaz, así que cerrarlas aquí obligaría a una migración
+  /// cada vez que alguien quiere vigilar un sitio nuevo.
+  sourceKey         String
+  metric            String // "active_ads", "ad_age_days", "trend_index", ...
   value             Float
-  capturedAt        DateTime       @default(now())
+  /// Nota de quien la cargó, cuando es manual.
+  note              String?
+  capturedAt        DateTime @default(now())
   raw               Json?
 
   product ResearchProduct @relation(fields: [researchProductId], references: [id], onDelete: Cascade)
 
   @@index([researchProductId, capturedAt])
-  @@index([source, metric])
+  @@index([sourceKey, metric])
+  /// Índice para el flujo de pulsos: lo más reciente de la organización.
+  @@index([orgId, capturedAt])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

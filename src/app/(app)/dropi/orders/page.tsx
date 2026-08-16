@@ -2,7 +2,8 @@ import { requirePageAccess } from '@/lib/session'
 import type { ShipmentStatus } from '@/generated/prisma/enums'
 import { Empty, Metric, MetricRow, Section, Tag, count, money, percent } from '@/ui/primitives'
 import { PageHeader, TBody, Table, Td, THead, Th, Tr } from '@/ui/table'
-import { loadOrders } from './data'
+import { loadOrders, parseOrderFilters } from './data'
+import { OrderFilters as Filters, Pagination } from './filters'
 
 /**
  * Órdenes y su estado de envío.
@@ -39,20 +40,40 @@ const STATUS_TONE: Record<
   CANCELLED: 'neutral',
 }
 
-export default async function OrdersPage() {
+export default async function OrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>
+}) {
   const session = await requirePageAccess('dropi.view')
+  const filters = parseOrderFilters(await searchParams)
 
-  const { orders, delivered, returned, deliveryRate, pendientes, enCamino, enRiesgoCents } =
-    await loadOrders(session.org.id)
+  const {
+    orders,
+    total,
+    pageCount,
+    delivered,
+    returned,
+    deliveryRate,
+    pendientes,
+    enCamino,
+    enRiesgoCents,
+  } = await loadOrders(session.org.id, filters)
 
   return (
     <>
-      <PageHeader title="Órdenes y envíos" subtitle="Últimos 30 días · máximo 250 órdenes" />
+      <PageHeader
+        title="Órdenes y envíos"
+        subtitle="Los conteos de arriba se calculan sobre el filtro aplicado, no sobre la página"
+      />
+
+      <Filters total={total} />
 
       {orders.length === 0 ? (
-        <Empty title="No han llegado órdenes">
-          Las órdenes entran solas por el webhook de Funnelish. La URL para registrar está en
-          Configuración.
+        <Empty title={total === 0 ? 'No han llegado órdenes' : 'Ninguna orden coincide con el filtro'}>
+          {total === 0
+            ? 'Las órdenes entran solas por el webhook de Funnelish. La URL para registrar está en Configuración.'
+            : 'Prueba a ampliar el periodo o a limpiar los filtros.'}
         </Empty>
       ) : (
         <>
@@ -90,7 +111,7 @@ export default async function OrdersPage() {
 
           <div className="mt-8">
             <Section index={4}>
-              <Table>
+              <Table label="Órdenes con cliente, destino, producto, total, modo de cobro y estado de envío">
                 <THead>
                   <Th>Orden</Th>
                   <Th>Cliente</Th>
@@ -146,6 +167,7 @@ export default async function OrdersPage() {
                   })}
                 </TBody>
               </Table>
+              <Pagination page={filters.page} pageCount={pageCount} />
             </Section>
           </div>
         </>
