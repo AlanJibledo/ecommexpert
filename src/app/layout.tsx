@@ -51,6 +51,19 @@ const themeScript = `
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
+    /**
+     * `suppressHydrationWarning` en <html> y <body>, y sólo ahí.
+     *
+     * Dos cosas tocan estos elementos antes de que React hidrate:
+     *   · El script del tema, que escribe `data-theme` para evitar el destello.
+     *   · Las extensiones del navegador —gestores de contraseñas, grabadores de
+     *     sesión, traductores— que inyectan sus propios atributos.
+     *
+     * En ambos casos la discrepancia es real pero inofensiva, y no hay forma de
+     * evitarla desde el código. La supresión se aplica ÚNICAMENTE al atributo de
+     * estos dos nodos: no se propaga a los hijos, así que una discrepancia de
+     * verdad dentro de la aplicación sigue avisando.
+     */
     <html
       lang="es"
       data-theme="light"
@@ -60,7 +73,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-full font-sans text-ink antialiased">{children}</body>
+      <body className="min-h-full font-sans text-ink antialiased" suppressHydrationWarning>
+        {children}
+      </body>
     </html>
   )
 }
