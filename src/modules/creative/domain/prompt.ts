@@ -1,3 +1,5 @@
+import { PALETTES, PRESET_BY_KEY, type PresetPromptContext } from './presets'
+
 /**
  * Construcción de prompts. Lógica pura: sin red, sin base de datos, testeable.
  *
@@ -142,4 +144,67 @@ export function buildVideoPrompt(input: VideoPromptInput): { prompt: string; war
   ].join(' ')
 
   return { prompt, warnings }
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Prompts desde diseño preestablecido
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PresetPromptInput {
+  presetKey: string
+  productName: string
+  productDescription?: string | null
+  hook?: string
+  support?: string
+  price?: string
+  badge?: string
+  paletteKey: string
+  country: string
+  language: string
+  hasReference: boolean
+}
+
+/**
+ * Construye el prompt de un diseño preestablecido.
+ *
+ * El texto libre que escribe el usuario pasa SIEMPRE por el filtro de claims
+ * prohibidos antes de llegar al modelo: un «cura el dolor» escrito sin pensar
+ * en el gancho es motivo de rechazo del anuncio, y es mejor quitarlo aquí y
+ * avisar que descubrirlo cuando Meta bloquee la cuenta.
+ */
+export function buildPresetPrompt(input: PresetPromptInput): {
+  prompt: string
+  warnings: string[]
+  presetLabel: string
+} {
+  const preset = PRESET_BY_KEY.get(input.presetKey)
+  if (!preset) throw new Error(`Diseño desconocido: "${input.presetKey}"`)
+
+  const warnings: string[] = []
+  const clean = (label: string, value?: string) => {
+    if (!value) return undefined
+    const result = sanitizeClaims(value)
+    if (result.removed.length) {
+      warnings.push(`Se quitó de "${label}": ${result.removed.join(', ')}`)
+    }
+    return result.clean || undefined
+  }
+
+  const palette = PALETTES.find((p) => p.key === input.paletteKey) ?? PALETTES[0]
+
+  const context: PresetPromptContext = {
+    productName: input.productName,
+    productDescription: input.productDescription,
+    hook: clean('gancho', input.hook),
+    support: clean('texto de apoyo', input.support),
+    price: input.price,
+    badge: clean('sello', input.badge),
+    country: input.country,
+    language: input.language,
+    palette: palette.prompt,
+    hasReference: input.hasReference,
+  }
+
+  return { prompt: preset.prompt(context), warnings, presetLabel: preset.label }
 }

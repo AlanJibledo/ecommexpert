@@ -57,6 +57,8 @@ model Organization {
   webhookEvents   WebhookEvent[]
   adAccounts      AdAccount[]
   adInsights      AdInsightDaily[]
+  uploads         Upload[]
+  quotes          Quote[]
   researchItems   ResearchProduct[]
   researchSources ResearchSourceConfig[]
   researchFactors ResearchFactorConfig[]
@@ -258,6 +260,8 @@ model Product {
   org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
   briefs      CreativeBrief[]
   generations Generation[]
+  uploads     Upload[]
+  quotes      Quote[]
   orderLines  OrderLine[]
   dailyPnl    DailyPnl[]
 
@@ -269,13 +273,45 @@ model Product {
 // ESTUDIO CREATIVO — briefs, generaciones, assets
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Imagen que sube una persona desde su equipo.
+///
+/// Existe para que el Estudio Creativo NO dependa de tener Dropi conectado: la
+/// mayoría de las veces ya tienes la foto del producto en el teléfono o te la
+/// pasó el proveedor por WhatsApp, y obligar a importar un catálogo entero para
+/// generar un creativo es una barrera sin sentido.
+///
+/// Se puede asociar a un producto del catálogo, pero no hace falta.
+model Upload {
+  id         String   @id @default(cuid())
+  orgId      String
+  productId  String?
+  filename   String
+  mimeType   String
+  width      Int
+  height     Int
+  bytes      Int
+  sha256     String
+  storageKey String
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  product     Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  generations Generation[]
+
+  @@index([orgId, createdAt])
+  /// Misma imagen subida dos veces: se reutiliza en vez de duplicar el archivo.
+  @@unique([orgId, sha256])
+}
+
 /// El encargo humano: qué producto, con qué ángulo y para qué mercado.
 /// Se separa de `Generation` porque de un mismo brief salen N generaciones
 /// (variantes, reintentos, formatos) y queremos comparar cuál rindió mejor.
 model CreativeBrief {
   id            String   @id @default(cuid())
   orgId         String
-  productId     String
+  /// Opcional: un encargo puede nacer de una foto subida, sin catálogo detrás.
+  productId     String?
   angle         String // "dolor de espalda en oficinistas"
   hooks         String[] @default([])
   targetCountry String   @default("MX")
@@ -286,7 +322,7 @@ model CreativeBrief {
   updatedAt     DateTime @updatedAt
 
   org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product     Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
   generations Generation[]
 
   @@index([orgId, createdAt])
@@ -312,6 +348,10 @@ model Generation {
   orgId       String
   briefId     String?
   productId   String?
+  /// Imagen de partida cuando el encargo nace de una subida y no del catálogo.
+  uploadId    String?
+  /// Diseño preestablecido usado. Se guarda para poder repetir el mismo estilo.
+  presetKey   String?
   kind        GenerationKind
   provider    String // "openai" | "gemini" | "seedance" | "mock"
   model       String
@@ -328,6 +368,7 @@ model Generation {
   org     Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
   brief   CreativeBrief? @relation(fields: [briefId], references: [id], onDelete: SetNull)
   product Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  upload  Upload?        @relation(fields: [uploadId], references: [id], onDelete: SetNull)
   assets  Asset[]
 
   @@index([orgId, status])
@@ -395,6 +436,32 @@ model UsageRecord {
 
   @@index([orgId, createdAt])
   @@index([orgId, provider])
+}
+
+/// Cotización guardada.
+///
+/// El cotizador original guardaba en `localStorage`, lo que significa que la
+/// cotización vivía en un navegador: se perdía al cambiar de equipo y no la
+/// veía nadie más del equipo. Aquí vive con la organización.
+model Quote {
+  id        String   @id @default(cuid())
+  orgId     String
+  productId String?
+  /// Nombre con el que se guarda y se recupera.
+  name      String
+  /// Todas las entradas del cotizador, tal cual las dejó el usuario.
+  input     Json
+  /// Resultado en el momento de guardar, para poder comparar sin recalcular.
+  snapshot  Json?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  product Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, name])
+  @@index([orgId, updatedAt])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

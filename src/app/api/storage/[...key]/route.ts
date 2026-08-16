@@ -21,18 +21,28 @@ export async function GET(
   const { key: segments } = await params
   const storageKey = segments.map(decodeURIComponent).join('/')
 
-  const asset = await db.asset.findFirst({
-    where: { storageKey, orgId: session.org.id },
-    select: { mimeType: true, bytes: true },
-  })
-  if (!asset) return new NextResponse('No encontrado', { status: 404 })
+  // El objeto puede ser un creativo generado o una imagen subida. En ambos
+  // casos la autorización es la misma pregunta: ¿pertenece a tu organización?
+  const [asset, upload] = await Promise.all([
+    db.asset.findFirst({
+      where: { storageKey, orgId: session.org.id },
+      select: { mimeType: true, bytes: true },
+    }),
+    db.upload.findFirst({
+      where: { storageKey, orgId: session.org.id },
+      select: { mimeType: true, bytes: true },
+    }),
+  ])
+
+  const object = asset ?? upload
+  if (!object) return new NextResponse('No encontrado', { status: 404 })
 
   try {
     const data = await getStorage().get(storageKey)
     return new NextResponse(new Uint8Array(data), {
       headers: {
-        'Content-Type': asset.mimeType,
-        'Content-Length': String(asset.bytes),
+        'Content-Type': object.mimeType,
+        'Content-Length': String(object.bytes),
         // Privado: los creativos no deben quedar en cachés compartidas.
         'Cache-Control': 'private, max-age=3600',
       },

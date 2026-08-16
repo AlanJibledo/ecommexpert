@@ -21,13 +21,19 @@ export default async function PricingPage({
   const showMargins = can(registry, session.actor.role, 'pricing.margins')
   const { producto } = await searchParams
 
-  const [defaults, products] = await Promise.all([
+  const [defaults, products, saved] = await Promise.all([
     quoteDefaultsFor(session.org.id, producto),
     db.product.findMany({
       where: { orgId: session.org.id, active: true },
       orderBy: { name: 'asc' },
       take: 300,
       select: { id: true, name: true, costCents: true },
+    }),
+    db.quote.findMany({
+      where: { orgId: session.org.id },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+      select: { name: true, input: true },
     }),
   ])
 
@@ -43,7 +49,7 @@ export default async function PricingPage({
         initial={initial}
         provenance={provenance}
         products={products}
-        selectedProductId={producto}
+        saved={saved.map((q) => ({ name: q.name, input: q.input as never }))}
         showMargins={showMargins}
       />
     </>

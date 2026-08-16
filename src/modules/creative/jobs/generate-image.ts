@@ -5,7 +5,7 @@ import { getStorage } from '@/core/ports/local-storage'
 import { assertBudget, recordUsage } from '@/core/usage/budget'
 import type { AssetFormat } from '@/generated/prisma/enums'
 import { META_FORMATS, cropTo, extendWithBlur, prepareOutpaint } from '../domain/formats'
-import { buildImagePrompt, type CreativeStyle } from '../domain/prompt'
+import { buildImagePrompt, buildPresetPrompt, type CreativeStyle } from '../domain/prompt'
 import { imageProvider, isLiveMode, ProviderError } from '../providers'
 
 /**
@@ -75,7 +75,7 @@ export async function generateImageJob(payload: GenerateImagePayload): Promise<{
 }> {
   const generation = await db.generation.findUnique({
     where: { id: payload.generationId },
-    include: { brief: true, product: true },
+    include: { brief: true, product: true, upload: true },
   })
   if (!generation) throw new Error(`No existe la generación ${payload.generationId}`)
 
@@ -83,6 +83,11 @@ export async function generateImageJob(payload: GenerateImagePayload): Promise<{
   const params = generation.params as {
     style?: CreativeStyle
     hook?: string
+    support?: string
+    price?: string
+    badge?: string
+    paletteKey?: string
+    productName?: string
     referenceUrl?: string
     formats?: AssetFormat[]
   }
@@ -94,22 +99,61 @@ export async function generateImageJob(payload: GenerateImagePayload): Promise<{
 
   try {
     const provider = imageProvider(generation.provider)
-    const referenceUrl = params.referenceUrl ?? generation.product?.imageUrls[0]
-    const reference = referenceUrl ? await fetchReference(referenceUrl) : null
 
-    const { prompt, warnings } = buildImagePrompt({
-      productName: generation.product?.name ?? 'producto',
-      productDescription: generation.product?.description,
-      style: params.style ?? 'studio',
-      angle: generation.brief?.angle ?? 'beneficio principal del producto',
-      hook: params.hook,
-      country: generation.brief?.targetCountry ?? 'MX',
-      language: generation.brief?.language ?? 'es-MX',
-      hasReference: Boolean(reference),
-    })
+    // La imagen de partida puede venir de tres sitios, en este orden: una foto
+    // subida desde el equipo, una URL explícita, o la foto del catálogo. La
+    // subida manda porque es la que el usuario acaba de elegir.
+    let reference: { data: Buffer; mimeType: string } | null = null
+    let referenceOrigin: string | null = null
 
-    if (referenceUrl && !reference) {
-      warnings.push('No se pudo descargar la foto del producto; se generó sin referencia visual.')
+    if (generation.upload) {
+      reference = {
+        data: await getStorage().get(generation.upload.storageKey),
+        mimeType: generation.upload.mimeType,
+      }
+      referenceOrigin = generation.upload.filename
+    } else {
+      const referenceUrl = params.referenceUrl ?? generation.product?.imageUrls[0]
+      if (referenceUrl) {
+        reference = await fetchReference(referenceUrl)
+        referenceOrigin = referenceUrl
+      }
+    }
+
+    const productName =
+      generation.product?.name ?? params.productName ?? 'el producto de la imagen'
+
+    // Con diseño preestablecido se usa su prompt afinado; sin él, el genérico.
+    const built = generation.presetKey
+      ? buildPresetPrompt({
+          presetKey: generation.presetKey,
+          productName,
+          productDescription: generation.product?.description,
+          hook: params.hook,
+          support: params.support,
+          price: params.price,
+          badge: params.badge,
+          paletteKey: params.paletteKey ?? 'neutral',
+          country: generation.brief?.targetCountry ?? 'MX',
+          language: generation.brief?.language ?? 'es-MX',
+          hasReference: Boolean(reference),
+        })
+      : buildImagePrompt({
+          productName,
+          productDescription: generation.product?.description,
+          style: params.style ?? 'studio',
+          angle: generation.brief?.angle ?? 'beneficio principal del producto',
+          hook: params.hook,
+          country: generation.brief?.targetCountry ?? 'MX',
+          language: generation.brief?.language ?? 'es-MX',
+          hasReference: Boolean(reference),
+        })
+
+    const { prompt } = built
+    const warnings = [...built.warnings]
+
+    if (referenceOrigin && !reference) {
+      warnings.push('No se pudo leer la imagen de referencia; se generó sin ella.')
     }
 
     // Estimación conservadora para el tope: maestra + posible outpaint.

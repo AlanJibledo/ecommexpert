@@ -5,6 +5,7 @@ import { db } from '@/core/db'
 import { requirePermission } from '@/lib/session'
 import { enqueue } from '@/core/jobs/queue'
 import { STYLE_LABEL, type CreativeStyle } from '@/modules/creative/domain/prompt'
+import { PRESET_BY_KEY } from '@/modules/creative/domain/presets'
 
 /**
  * Encolar una generación.
@@ -93,5 +94,118 @@ export async function requestGeneration(
       kind === 'VIDEO'
         ? 'Video encolado. Tarda unos minutos; la biblioteca se actualiza sola al terminar.'
         : 'Generación encolada. En cuanto termine aparecen los tres formatos.',
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Generación desde un diseño preestablecido
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PresetGenerationInput {
+  /** Imagen subida por el usuario. */
+  uploadId?: string
+  /** Producto del catálogo, cuando la foto viene de ahí. */
+  productId?: string
+  presetKey: string
+  paletteKey: string
+  provider: string
+  productName?: string
+  hook?: string
+  support?: string
+  price?: string
+  badge?: string
+}
+
+/**
+ * Encola una generación a partir de un diseño preestablecido.
+ *
+ * Valida el diseño y la pertenencia de la imagen ANTES de crear nada: encolar
+ * un trabajo que va a fallar por un id ajeno gasta un intento del worker y
+ * ensucia la galería con generaciones muertas.
+ */
+export async function requestPresetGeneration(
+  input: PresetGenerationInput,
+): Promise<GenerateState> {
+  const session = await requirePermission('creative.generate')
+
+  const preset = PRESET_BY_KEY.get(input.presetKey)
+  if (!preset) return { ok: false, message: 'Ese diseño no existe.' }
+
+  if (!input.uploadId && !input.productId) {
+    return { ok: false, message: 'Elige una imagen antes de generar.' }
+  }
+
+  // La imagen tiene que ser de tu organización. Sin esta comprobación, un id
+  // ajeno pegado a mano generaría creativos con la foto de otro cliente.
+  if (input.uploadId) {
+    const upload = await db.upload.findFirst({
+      where: { id: input.uploadId, orgId: session.org.id },
+      select: { id: true },
+    })
+    if (!upload) return { ok: false, message: 'Esa imagen no es de tu organización.' }
+  }
+
+  let productId: string | null = null
+  if (input.productId) {
+    const product = await db.product.findFirst({
+      where: { id: input.productId, orgId: session.org.id },
+      select: { id: true },
+    })
+    if (!product) return { ok: false, message: 'Ese producto no es de tu organización.' }
+    productId = product.id
+  }
+
+  const missing = preset.fields
+    .filter((f) => f.required && !String(input[f.slot] ?? '').trim())
+    .map((f) => f.label)
+  if (missing.length) {
+    return { ok: false, message: `Este diseño necesita: ${missing.join(', ')}.` }
+  }
+
+  // El brief guarda la intención en texto para poder repetir o comparar después.
+  const brief = await db.creativeBrief.create({
+    data: {
+      orgId: session.org.id,
+      productId,
+      angle: input.hook || preset.label,
+      hooks: [input.hook, input.support].filter((v): v is string => Boolean(v)),
+      createdBy: session.user.id,
+    },
+  })
+
+  const generation = await db.generation.create({
+    data: {
+      orgId: session.org.id,
+      briefId: brief.id,
+      productId,
+      uploadId: input.uploadId ?? null,
+      presetKey: input.presetKey,
+      kind: 'IMAGE',
+      provider: input.provider,
+      model: 'pendiente',
+      params: {
+        paletteKey: input.paletteKey,
+        productName: input.productName,
+        hook: input.hook,
+        support: input.support,
+        price: input.price,
+        badge: input.badge,
+      },
+      createdBy: session.user.id,
+    },
+  })
+
+  await enqueue({
+    type: 'creative.generate.image',
+    orgId: session.org.id,
+    payload: { generationId: generation.id },
+    maxAttempts: 3,
+  })
+
+  revalidatePath('/creative')
+  revalidatePath('/creative/assets')
+  return {
+    ok: true,
+    message: `«${preset.label}» encolado. Los tres formatos aparecen abajo en cuanto termine.`,
   }
 }

@@ -10,14 +10,22 @@ import { Icon } from './icon'
  * para quien trabaja de noche, con su propia paleta y no una inversión
  * automática.
  *
- * El estado vive en el DOM, no en React: el script del `<head>` ya escribió
- * `data-theme` antes del primer pintado. Por eso se lee con
- * `useSyncExternalStore` —la forma correcta de suscribirse a un sistema
- * externo— en vez de copiarlo a un estado local dentro de un efecto, que
- * provocaría un render en cascada y un parpadeo.
+ * El cambio hace dos cosas a la vez, y las dos hacen falta:
+ *
+ *   1. Escribe `data-theme` en el DOM al instante, para que la respuesta sea
+ *      inmediata sin esperar al servidor.
+ *   2. Guarda la cookie, para que el SIGUIENTE render del servidor ya salga con
+ *      el tema puesto y no haya destello al recargar.
+ *
+ * El estado se lee del DOM con `useSyncExternalStore` —la forma correcta de
+ * suscribirse a un sistema externo— en vez de copiarlo a un estado local dentro
+ * de un efecto, que provocaría un render en cascada.
  */
 
 type Theme = 'light' | 'dark'
+
+const COOKIE = 'ecx-theme'
+const ONE_YEAR = 60 * 60 * 24 * 365
 
 function subscribe(onChange: () => void): () => void {
   const observer = new MutationObserver(onChange)
@@ -33,18 +41,14 @@ function readTheme(): Theme {
 }
 
 export function ThemeToggle() {
-  // En el servidor siempre 'light': coincide con el atributo que se sirve en el
-  // HTML, así que no hay discrepancia de hidratación.
+  // En el servidor siempre 'light': coincide con el valor por defecto del
+  // layout, así que no hay discrepancia de hidratación.
   const theme = useSyncExternalStore(subscribe, readTheme, () => 'light' as Theme)
 
   function toggle() {
     const next: Theme = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
-    try {
-      localStorage.setItem('ecx-theme', next)
-    } catch {
-      // Modo privado o almacenamiento bloqueado: el cambio vale para esta sesión.
-    }
+    document.cookie = `${COOKIE}=${next}; path=/; max-age=${ONE_YEAR}; samesite=lax`
   }
 
   return (

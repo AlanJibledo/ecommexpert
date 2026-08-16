@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
 import { IBM_Plex_Mono, Instrument_Sans } from 'next/font/google'
 import './globals.css'
 
@@ -30,49 +31,39 @@ export const metadata: Metadata = {
     'Cabina de operación para dropshipping: creativos, campañas, logística y rentabilidad real.',
 }
 
-/**
- * Aplica el tema guardado ANTES del primer pintado.
- *
- * Sin esto, quien elige oscuro ve un destello blanco en cada carga. Es un
- * script mínimo y síncrono a propósito: cualquier solución en React llega
- * demasiado tarde.
- */
-const themeScript = `
-(function () {
-  try {
-    var saved = localStorage.getItem('ecx-theme');
-    var theme = saved || 'light';
-    document.documentElement.dataset.theme = theme;
-  } catch (e) {
-    document.documentElement.dataset.theme = 'light';
-  }
-})();
-`
+/** Nombre de la cookie que guarda el tema. Lo comparten servidor e interruptor. */
+export const THEME_COOKIE = 'ecx-theme'
 
-export default function RootLayout({ children }: LayoutProps<'/'>) {
+export default async function RootLayout({ children }: LayoutProps<'/'>) {
+  /**
+   * El tema se resuelve en el SERVIDOR, desde una cookie.
+   *
+   * La versión anterior usaba un script en línea que leía `localStorage` antes
+   * del primer pintado. Funcionaba, pero React 19 avisa —con razón— de que un
+   * `<script>` dentro del árbol de componentes no se ejecuta en las
+   * navegaciones de cliente, y `next/script` no lo arregla porque sigue siendo
+   * un script en el árbol.
+   *
+   * Con la cookie el HTML ya sale con el tema puesto: cero destello, cero
+   * script y cero aviso. Y el servidor sabe qué está viendo el usuario, que es
+   * como debió ser desde el principio.
+   */
+  const theme = (await cookies()).get(THEME_COOKIE)?.value === 'dark' ? 'dark' : 'light'
+
   return (
-    /**
-     * `suppressHydrationWarning` en <html> y <body>, y sólo ahí.
-     *
-     * Dos cosas tocan estos elementos antes de que React hidrate:
-     *   · El script del tema, que escribe `data-theme` para evitar el destello.
-     *   · Las extensiones del navegador —gestores de contraseñas, grabadores de
-     *     sesión, traductores— que inyectan sus propios atributos.
-     *
-     * En ambos casos la discrepancia es real pero inofensiva, y no hay forma de
-     * evitarla desde el código. La supresión se aplica ÚNICAMENTE al atributo de
-     * estos dos nodos: no se propaga a los hijos, así que una discrepancia de
-     * verdad dentro de la aplicación sigue avisando.
-     */
     <html
       lang="es"
-      data-theme="light"
+      data-theme={theme}
       className={`${sans.variable} ${mono.variable} h-full`}
       suppressHydrationWarning
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
+      {/*
+        `suppressHydrationWarning` en <html> y <body>, y sólo ahí: las
+        extensiones del navegador —gestores de contraseñas, grabadores de
+        sesión, traductores— inyectan atributos en estos dos nodos antes de que
+        React hidrate. No se propaga a los hijos, así que una discrepancia real
+        dentro de la aplicación sigue avisando.
+      */}
       <body className="min-h-full font-sans text-ink antialiased" suppressHydrationWarning>
         {children}
       </body>

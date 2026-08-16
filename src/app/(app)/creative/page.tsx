@@ -3,55 +3,63 @@ import { requirePageAccess } from '@/lib/session'
 import { can } from '@/core/rbac'
 import { getStorage } from '@/core/ports/local-storage'
 import { dailyCapCents, spentTodayCents } from '@/core/usage/budget'
-import { isLiveMode } from '@/modules/creative/providers'
+import { availableImageProviders, isLiveMode } from '@/modules/creative/providers'
 import { registry } from '@/modules'
-import { Empty, Note, Panel, Section, Tag, money, stagger } from '@/ui/primitives'
+import { Empty, Note, Section, Tag, money, stagger } from '@/ui/primitives'
 import { PageHeader } from '@/ui/table'
-import { GenerateForm } from './generate-form'
+import { Studio } from './studio'
 
 /**
- * Estudio Creativo. Izquierda: el encargo. Derecha: lo que ya salió.
+ * Estudio Creativo.
  *
- * El formulario sí va en un `Panel` —es un contenedor de verdad, con bordes que
- * delimitan una tarea—. Los resultados no: son una lista, y encajonar cada
- * generación haría que la página se leyera como un muro de tarjetas.
- *
- * Las generaciones en curso muestran su estado real (en cola, generando,
- * fallida) en vez de un spinner mentiroso: si el proveedor está tardando cuatro
- * minutos, el usuario debe poder verlo.
+ * Ya no exige tener Dropi conectado: la foto se sube desde el equipo. El
+ * catálogo sigue disponible como atajo cuando existe, pero dejó de ser un
+ * requisito para usar el módulo.
  */
 export default async function CreativePage() {
   const session = await requirePageAccess('creative.view')
   const seesCosts = can(registry, session.actor.role, 'creative.costs')
   const canGenerate = can(registry, session.actor.role, 'creative.generate')
 
-  const [products, generations, spent, cap] = await Promise.all([
+  const storage = getStorage()
+
+  const [uploads, products, generations, spent, cap, providerSetting] = await Promise.all([
+    db.upload.findMany({
+      where: { orgId: session.org.id },
+      orderBy: { createdAt: 'desc' },
+      take: 24,
+    }),
     db.product.findMany({
       where: { orgId: session.org.id, active: true },
       orderBy: { name: 'asc' },
-      take: 300,
+      take: 60,
       select: { id: true, name: true, imageUrls: true },
     }),
     db.generation.findMany({
       where: { orgId: session.org.id },
       orderBy: { createdAt: 'desc' },
-      take: 12,
+      take: 10,
       include: {
         product: { select: { name: true } },
+        upload: { select: { filename: true } },
         assets: { orderBy: { format: 'asc' } },
       },
     }),
     spentTodayCents(session.org.id),
     dailyCapCents(session.org.id),
+    db.orgSetting.findUnique({
+      where: { orgId_key: { orgId: session.org.id, key: 'creative.defaultImageProvider' } },
+    }),
   ])
 
-  const storage = getStorage()
+  const defaultProvider =
+    typeof providerSetting?.value === 'string' ? providerSetting.value : 'openai'
 
   return (
     <>
       <PageHeader
         title="Estudio Creativo"
-        subtitle="De la foto del proveedor a los tres formatos de Meta, en una pasada"
+        subtitle="Sube tu foto, elige un diseño y saca los tres formatos de Meta"
         actions={
           <div className="flex items-center gap-4">
             {!isLiveMode() && <Tag tone="caution">Modo simulado</Tag>}
@@ -65,35 +73,38 @@ export default async function CreativePage() {
         }
       />
 
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)]">
-        <div>
-          <Panel index={0}>
-            <h2 className="eyebrow mb-4">Nuevo encargo</h2>
-            {!canGenerate ? (
-              <p className="text-[13px] text-ink-3">
-                Tu rol puede ver la biblioteca pero no generar creativos.
-              </p>
-            ) : products.length === 0 ? (
-              <p className="text-[13px] text-ink-3">
-                No hay productos todavía. Conecta Dropi para importar tu catálogo.
-              </p>
-            ) : (
-              <GenerateForm
-                mockMode={!isLiveMode()}
-                products={products.map((p) => ({
-                  id: p.id,
-                  name: p.name,
-                  hasImage: p.imageUrls.length > 0,
-                }))}
-              />
-            )}
-          </Panel>
-        </div>
+      {!canGenerate ? (
+        <Note>Tu rol puede ver la biblioteca pero no generar creativos.</Note>
+      ) : (
+        <Studio
+          recentUploads={uploads.map((u) => ({
+            id: u.id,
+            filename: u.filename,
+            width: u.width,
+            height: u.height,
+            bytes: u.bytes,
+            url: storage.url(u.storageKey),
+          }))}
+          products={products.map((p) => ({
+            id: p.id,
+            name: p.name,
+            imageUrl: p.imageUrls[0] ?? null,
+          }))}
+          providers={availableImageProviders()}
+          defaultProvider={defaultProvider}
+          mockMode={!isLiveMode()}
+          spentTodayCents={spent}
+          capCents={cap}
+          seesCosts={seesCosts}
+        />
+      )}
 
-        <Section title="Generaciones recientes" index={1}>
+      <div className="mt-14">
+        <Section title="Generaciones recientes" index={0}>
           {generations.length === 0 ? (
             <Empty title="Aún no has generado nada">
-              El primer encargo aparecerá aquí con sus tres formatos listos para descargar.
+              Sube una foto, elige un diseño y pulsa «Generar». Los tres formatos aparecerán
+              aquí y en la Biblioteca.
             </Empty>
           ) : (
             <ul className="divide-y divide-rule-soft">
@@ -108,11 +119,11 @@ export default async function CreativePage() {
                     <div className="mb-3 flex items-baseline justify-between gap-4">
                       <div className="min-w-0">
                         <h3 className="truncate text-[14px] font-medium text-ink">
-                          {generation.product?.name ?? 'Producto eliminado'}
+                          {generation.product?.name ?? generation.upload?.filename ?? 'Sin origen'}
                         </h3>
                         <p className="mt-0.5 text-[12px] text-ink-3">
-                          {generation.kind === 'VIDEO' ? 'Video' : 'Imágenes'} ·{' '}
-                          {generation.provider} · {generation.createdAt.toLocaleString('es-MX')}
+                          {generation.presetKey ?? generation.kind} · {generation.provider} ·{' '}
+                          {generation.createdAt.toLocaleString('es-MX')}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-4">
@@ -142,7 +153,7 @@ export default async function CreativePage() {
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={storage.url(asset.storageKey)}
-                              alt={`${generation.product?.name ?? 'Creativo'} · ${asset.format}`}
+                              alt={`Creativo en formato ${asset.format}`}
                               className="h-28 w-auto rounded-xs object-cover ring-1 ring-rule transition-[opacity,transform] duration-[220ms] ease-[var(--ease-out-soft)] group-hover:-translate-y-0.5 group-hover:opacity-90"
                             />
                             <div className="eyebrow mt-1.5">
