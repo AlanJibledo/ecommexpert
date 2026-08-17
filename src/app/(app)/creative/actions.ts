@@ -114,7 +114,18 @@ export interface PresetGenerationInput {
   support?: string
   price?: string
   badge?: string
+  /** Recortes que quieres. Vacío = sólo la maestra. */
+  formats?: string[]
 }
+
+/**
+ * Recortes válidos.
+ *
+ * La lista se valida contra esta constante y no contra el enum entero: el enum
+ * incluye MASTER y los formatos de video, y colar cualquiera de ellos aquí haría
+ * que el job intentara recortar a un tamaño que no existe.
+ */
+const CROP_FORMATS = ['SQUARE_1_1', 'PORTRAIT_4_5', 'STORY_9_16'] as const
 
 /**
  * Encola una generación a partir de un diseño preestablecido.
@@ -162,6 +173,12 @@ export async function requestPresetGeneration(
     return { ok: false, message: `Este diseño necesita: ${missing.join(', ')}.` }
   }
 
+  // Antes se producían siempre los tres recortes. Ahora se piden, y lo que
+  // llegue del cliente se filtra contra la lista blanca en vez de confiarse.
+  const formats = (input.formats ?? [...CROP_FORMATS]).filter((f): f is string =>
+    (CROP_FORMATS as readonly string[]).includes(f),
+  )
+
   // El brief guarda la intención en texto para poder repetir o comparar después.
   const brief = await db.creativeBrief.create({
     data: {
@@ -190,6 +207,7 @@ export async function requestPresetGeneration(
         support: input.support,
         price: input.price,
         badge: input.badge,
+        formats,
       },
       createdBy: session.user.id,
     },
@@ -204,8 +222,10 @@ export async function requestPresetGeneration(
 
   revalidatePath('/creative')
   revalidatePath('/creative/assets')
+
+  const cuantas = formats.length + 1 // los recortes más la maestra
   return {
     ok: true,
-    message: `«${preset.label}» encolado. Los tres formatos aparecen abajo en cuanto termine.`,
+    message: `«${preset.label}» encolado. Saldrán ${cuantas} ${cuantas === 1 ? 'imagen' : 'imágenes'}: la maestra${formats.length ? ` y ${formats.length} recorte${formats.length === 1 ? '' : 's'}` : ' y ningún recorte'}.`,
   }
 }

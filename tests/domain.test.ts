@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { buildImagePrompt, sanitizeClaims } from '@/modules/creative/domain/prompt'
 import { PRESETS } from '@/modules/creative/domain/presets'
+import { imageProvider } from '@/modules/creative/providers'
 import { detectPaymentMode } from '@/modules/funnelish/module'
 import { extractPurchases, extractPurchaseValueCents } from '@/modules/meta-ads/client'
 import { normalizeProduct } from '@/modules/dropi/client'
@@ -380,5 +381,37 @@ describe('creative · con foto propia se ordena quitar el fondo', () => {
       const prompt = preset.prompt({ ...base, hasReference: true })
       expect(prompt).toMatch(/no cambies su forma, color, proporciones/)
     }
+  })
+})
+
+describe('creative · nunca sustituir el modelo en silencio', () => {
+  const original = process.env.AI_PROVIDER_MODE
+  afterEach(() => {
+    process.env.AI_PROVIDER_MODE = original
+  })
+
+  it('en modo simulado, pedir un modelo real falla en vez de devolver el marcador', () => {
+    // La web y el worker son procesos distintos con copias distintas del
+    // entorno. Sustituir en silencio hacía que la pantalla anunciara «Nano
+    // Banana» y el worker guardara un marcador como generación exitosa.
+    process.env.AI_PROVIDER_MODE = 'mock'
+    expect(() => imageProvider('gemini')).toThrow(/modo simulado/)
+    expect(() => imageProvider('openai')).toThrow(/reinicia TAMBIÉN el worker/)
+  })
+
+  it('el simulado sí corre cuando se pide por su nombre', () => {
+    process.env.AI_PROVIDER_MODE = 'mock'
+    expect(imageProvider('mock').key).toBe('mock')
+  })
+
+  it('en modo real devuelve el proveedor pedido', () => {
+    process.env.AI_PROVIDER_MODE = 'live'
+    expect(imageProvider('gemini').key).toBe('gemini')
+    expect(imageProvider('openai').key).toBe('openai')
+  })
+
+  it('un proveedor inventado no cae al simulado', () => {
+    process.env.AI_PROVIDER_MODE = 'live'
+    expect(() => imageProvider('inventado')).toThrow(/desconocido/)
   })
 })

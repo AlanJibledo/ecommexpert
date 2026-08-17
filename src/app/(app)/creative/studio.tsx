@@ -44,6 +44,19 @@ export interface UploadedImage {
   url: string
 }
 
+/**
+ * Recortes que se pueden pedir.
+ *
+ * Antes salían los tres siempre, quisieras o no. Los tres se sacan de UNA sola
+ * llamada al modelo, así que pedir menos no ahorra dinero —ahorra ruido en la
+ * biblioteca y en tu carpeta de descargas, que es lo que estorbaba.
+ */
+const CROPS = [
+  { key: 'SQUARE_1_1', label: 'Cuadrado 1:1', hint: 'Feed de Facebook e Instagram' },
+  { key: 'PORTRAIT_4_5', label: 'Vertical 4:5', hint: 'El que más pantalla ocupa en el feed' },
+  { key: 'STORY_9_16', label: 'Historia 9:16', hint: 'Stories y Reels' },
+] as const
+
 export interface StudioProps {
   recentUploads: UploadedImage[]
   products: { id: string; name: string; imageUrl: string | null }[]
@@ -70,6 +83,7 @@ export function Studio({
   const [paletteKey, setPaletteKey] = useState('neutral')
   const [productName, setProductName] = useState('')
   const [texts, setTexts] = useState<Record<string, string>>({})
+  const [formats, setFormats] = useState<string[]>([...CROPS.map((c) => c.key)])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [result, setResult] = useState<GenerateState | null>(null)
@@ -393,7 +407,39 @@ export function Studio({
           </p>
 
           <div className="mt-5 border-t border-rule-soft pt-4">
-            <div className="eyebrow mb-2.5">Cómo se verá recortado</div>
+            <div className="eyebrow mb-2.5">Qué recortes quieres</div>
+            <ul className="space-y-2">
+              {CROPS.map((crop) => (
+                <li key={crop.key}>
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={formats.includes(crop.key)}
+                      onChange={(e) =>
+                        setFormats((prev) =>
+                          e.target.checked
+                            ? [...prev, crop.key]
+                            : prev.filter((f) => f !== crop.key),
+                        )
+                      }
+                      className="mt-0.5 size-4 accent-[var(--color-accent)]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[13px] text-ink">{crop.label}</span>
+                      <span className="block text-[11px] leading-snug text-ink-3">
+                        {crop.hint}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2.5 text-[11px] leading-relaxed text-ink-3">
+              Los recortes salen de la misma imagen maestra, así que pedir menos no baja el costo.
+              La maestra se guarda siempre.
+            </p>
+
+            <div className="eyebrow mb-2.5 mt-5">Cómo se verá recortado</div>
             <CropStrip
               preset={preset}
               imageUrl={selected?.url}
@@ -465,6 +511,7 @@ export function Studio({
                       paletteKey,
                       provider,
                       productName,
+                      formats,
                       hook: texts.hook,
                       support: texts.support,
                       price: texts.price,
@@ -479,7 +526,7 @@ export function Studio({
                 ? 'Encolando…'
                 : willSimulate
                   ? 'Generar simulación'
-                  : 'Generar los tres formatos'}
+                  : `Generar ${formats.length + 1} ${formats.length === 0 ? 'imagen' : 'imágenes'}`}
             </Button>
 
             <p className="text-[11px] leading-relaxed text-ink-3">

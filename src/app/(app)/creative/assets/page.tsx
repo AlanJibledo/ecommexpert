@@ -1,34 +1,49 @@
+import Link from 'next/link'
 import { db } from '@/core/db'
 import { requirePageAccess } from '@/lib/session'
 import { can } from '@/core/rbac'
 import { getStorage } from '@/core/ports/local-storage'
 import { registry } from '@/modules'
-import { Empty, Metric, MetricRow, Section, Tag, count, money, stagger } from '@/ui/primitives'
+import { Empty, Metric, MetricRow, Note, Section, count, money } from '@/ui/primitives'
 import { PageHeader } from '@/ui/table'
+import { Gallery, type GalleryAsset } from './gallery'
 
 /**
  * Biblioteca de creativos.
  *
- * Sólo los derivados listos para subir a Meta —los tres formatos y el video—,
- * nunca la imagen maestra: la maestra es un artefacto intermedio y mezclarla
- * con lo publicable hace que la gente suba el archivo equivocado.
+ * Por defecto sólo los derivados listos para subir a Meta, nunca la maestra: es
+ * un artefacto intermedio y mezclarla con lo publicable hace que la gente suba
+ * el archivo equivocado. Con `?maestras=1` se ven todas, porque a veces la
+ * maestra es justo la que quieres bajar.
  *
  * Rejilla sin tarjetas: la imagen es el contenido y no necesita marco.
  */
-export default async function AssetsPage() {
+export default async function AssetsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ maestras?: string }>
+}) {
   const session = await requirePageAccess('creative.view')
   const seesCosts = can(registry, session.actor.role, 'creative.costs')
+  const canDelete = can(registry, session.actor.role, 'creative.generate')
+  const { maestras } = await searchParams
+  const showMasters = maestras === '1'
 
   const assets = await db.asset.findMany({
-    where: { orgId: session.org.id, format: { not: 'MASTER' } },
+    where: {
+      orgId: session.org.id,
+      ...(showMasters ? {} : { format: { not: 'MASTER' } }),
+    },
     orderBy: { createdAt: 'desc' },
     take: 120,
     include: {
       generation: {
         select: {
           provider: true,
+          model: true,
           costCents: true,
           product: { select: { name: true } },
+          upload: { select: { filename: true } },
           brief: { select: { angle: true } },
         },
       },
@@ -36,20 +51,51 @@ export default async function AssetsPage() {
   })
 
   const storage = getStorage()
-  const totalCostCents = assets.reduce((sum, a) => sum + (a.generation?.costCents ?? 0), 0)
+  // El costo se cuenta por generación, no por pieza: los tres recortes salen de
+  // una sola llamada al modelo y sumarlo tres veces triplicaría la factura.
+  const totalCostCents = [
+    ...new Map(
+      assets.filter((a) => a.generationId).map((a) => [a.generationId!, a.generation!.costCents]),
+    ).values(),
+  ].reduce((sum, cents) => sum + cents, 0)
   const videos = assets.filter((a) => a.kind === 'VIDEO').length
+  const simulated = assets.filter((a) => a.generation?.model?.startsWith('mock')).length
+
+  const gallery: GalleryAsset[] = assets.map((asset) => ({
+    id: asset.id,
+    url: storage.url(asset.storageKey),
+    format: asset.format,
+    width: asset.width ?? 0,
+    height: asset.height ?? 0,
+    productName: asset.generation?.product?.name ?? asset.generation?.upload?.filename ?? null,
+    angle: asset.generation?.brief?.angle ?? null,
+    model: asset.generation?.model ?? null,
+    createdAt: asset.createdAt.toISOString(),
+  }))
 
   return (
     <>
       <PageHeader
         title="Biblioteca"
-        subtitle={`${assets.length} piezas listas para subir · la imagen maestra no se muestra`}
+        subtitle={
+          showMasters
+            ? `${assets.length} piezas, incluidas las maestras`
+            : `${assets.length} piezas listas para subir · las maestras están ocultas`
+        }
+        actions={
+          <Link
+            href={showMasters ? '/creative/assets' : '/creative/assets?maestras=1'}
+            className="text-[12px] text-ink-2 underline decoration-rule underline-offset-4 transition-colors hover:text-ink"
+          >
+            {showMasters ? 'Ocultar maestras' : 'Ver también las maestras'}
+          </Link>
+        }
       />
 
       {assets.length === 0 ? (
         <Empty title="La biblioteca está vacía">
-          Genera tu primer juego de creativos desde el Estudio Creativo. Cada encargo produce los
-          tres formatos de Meta a partir de una sola imagen maestra.
+          Genera tu primer creativo desde el Estudio Creativo. Ahí eliges qué recortes quieres, y
+          sólo se producen esos.
         </Empty>
       ) : (
         <>
@@ -81,50 +127,19 @@ export default async function AssetsPage() {
             )}
           </MetricRow>
 
+          {simulated > 0 && (
+            <div className="mt-8 max-w-2xl">
+              <Note tone="caution">
+                {simulated} de estas piezas son simulaciones: no las produjo ningún modelo, son
+                marcadores con el prompt escrito encima. Van marcadas una por una para que no se
+                confundan con creativos reales.
+              </Note>
+            </div>
+          )}
+
           <div className="mt-8">
             <Section index={4}>
-              <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-                {assets.map((asset, i) => (
-                  <figure
-                    key={asset.id}
-                    className="animate-rise group"
-                    style={stagger(Math.min(i, 12))}
-                  >
-                    <a
-                      href={storage.url(asset.storageKey)}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      download
-                      className="block overflow-hidden rounded-xs ring-1 ring-rule transition-[transform,box-shadow] duration-[220ms] ease-[var(--ease-out-soft)] hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(20,20,20,0.10)]"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={storage.url(asset.storageKey)}
-                        alt={`${asset.generation?.product?.name ?? 'Creativo'} · ${asset.format}`}
-                        className="aspect-[4/5] w-full bg-sunken object-cover"
-                      />
-                    </a>
-                    <figcaption className="mt-2">
-                      <div className="truncate text-[12px] text-ink">
-                        {asset.generation?.product?.name ?? 'Sin producto'}
-                      </div>
-                      <div className="mt-1 flex items-center gap-2">
-                        <Tag tone={asset.kind === 'VIDEO' ? 'accent' : 'neutral'}>
-                          {asset.format.replace('VIDEO_', '').replace(/_/g, ':').toLowerCase()}
-                        </Tag>
-                        <span className="figure text-[11px] text-ink-3">
-                          {asset.width}×{asset.height}
-                        </span>
-                      </div>
-                      {asset.generation?.brief?.angle && (
-                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-ink-3">
-                          {asset.generation.brief.angle}
-                        </p>
-                      )}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
+              <Gallery assets={gallery} canDelete={canDelete} />
             </Section>
           </div>
         </>
