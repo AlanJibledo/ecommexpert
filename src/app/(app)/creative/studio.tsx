@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, useTransition } from 'react'
+import { MAX_INSTRUCTION } from '@/modules/creative/domain/prompt'
 import type { ProviderStatus } from '@/modules/creative/readiness'
 import { Button, Field, Note, Panel, Section, fieldProps, inputClass, money } from '@/ui/primitives'
 import { Icon } from '@/ui/icon'
@@ -10,22 +11,23 @@ import { requestPresetGeneration, type GenerateState } from './actions'
 /**
  * Estudio Creativo.
  *
- * Flujo en tres pasos, en este orden a propósito:
+ * Dos pasos:
  *
- *   1. **Tu imagen.** Se sube desde el equipo. Ya no hace falta tener Dropi
- *      conectado: la foto casi siempre está en el teléfono o la mandó el
- *      proveedor por WhatsApp.
- *   2. **El diseño.** Un catálogo de composiciones probadas para dropshipping.
- *   3. **Los textos y el fondo**, con la vista previa actualizándose a cada
- *      tecla.
+ *   1. **Tu imagen.** Se sube desde el equipo. No hace falta tener ningún
+ *      proveedor conectado: la foto casi siempre está en el teléfono o la mandó
+ *      el proveedor por WhatsApp.
+ *   2. **Qué quieres que haga**, escrito con tus palabras.
  *
- * ── Sobre la densidad ───────────────────────────────────────────────────────
- *
- * Cada diseño llevaba su descripción y su advertencia impresas en la tarjeta:
- * diez tarjetas × tres bloques de texto = una pared que nadie lee, con la
+ * Antes el paso 2 era una rejilla de diez composiciones cerradas y el 3 unos
+ * campos de texto atados a la elegida. Obligaba a aproximarse a la idea en vez
+ * de decirla —«ponlo sobre mármol con una planta detrás» no era ninguna de las
+ * diez— y llenaba la pantalla de tarjetas con descripción y advertencia, con la
  * advertencia en color de alerta repetida diez veces hasta perder todo su peso.
- * Ahora la rejilla es una hoja de contactos —miniatura y nombre— y la letra
- * aparece sólo para el diseño elegido, que es el único momento en que importa.
+ *
+ * Lo que se perdía al abrir el campo —que el prompt esté bien construido— no se
+ * perdió: los guardarraíles y la guarda de composición se añaden siempre en el
+ * servidor, y «Para empezar» ofrece textos afinados que RELLENAN el campo en
+ * vez de sustituir el flujo.
  */
 
 export interface UploadedImage {
@@ -49,9 +51,6 @@ const CROPS = [
   { key: 'PORTRAIT_4_5', label: 'Vertical 4:5', hint: 'El que más pantalla ocupa en el feed' },
   { key: 'STORY_9_16', label: 'Historia 9:16', hint: 'Stories y Reels' },
 ] as const
-
-/** Debe coincidir con el tope que valida la acción en el servidor. */
-const MAX_INSTRUCTION = 1500
 
 /**
  * Puntos de partida para el campo.
@@ -103,9 +102,12 @@ export function Studio({
   capCents,
   seesCosts,
 }: StudioProps) {
-  const [uploads, setUploads] = useState<UploadedImage[]>(recentUploads)
-  const [selected, setSelected] = useState<UploadedImage | undefined>(recentUploads[0])
-  const [secondary, setSecondary] = useState<UploadedImage | undefined>()
+  // `uploads` son las de ESTA sesión; `recentUploads` es el historial y vive
+  // aparte, plegado. Arrancar con el historial cargado y la primera ya elegida
+  // hacía que abrieras el estudio y te encontraras trabajando sobre una foto
+  // vieja que ni recordabas haber subido.
+  const [uploads, setUploads] = useState<UploadedImage[]>([])
+  const [selected, setSelected] = useState<UploadedImage | undefined>()
   const [instruction, setInstruction] = useState('')
   const [productName, setProductName] = useState('')
   const [formats, setFormats] = useState<string[]>([...CROPS.map((c) => c.key)])
@@ -200,34 +202,55 @@ export function Studio({
             <ul className="mt-5 flex flex-wrap gap-3">
               {uploads.map((image) => {
                 const isMain = selected?.id === image.id
-                const isSecondary = secondary?.id === image.id
                 return (
                   <li key={image.id}>
                     <button
                       type="button"
                       onClick={() => setSelected(image)}
-                      onDoubleClick={() => setSecondary(image)}
-                      title={`${image.filename} · doble clic para usarla como segunda imagen`}
+                      title={image.filename}
                       className={`block overflow-hidden rounded-xs ring-1 transition-all duration-[130ms] ${
-                        isMain
-                          ? 'ring-2 ring-ink'
-                          : isSecondary
-                            ? 'ring-2 ring-caution'
-                            : 'ring-rule hover:ring-ink-3'
+                        isMain ? 'ring-2 ring-ink' : 'ring-rule hover:ring-ink-3'
                       }`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={image.url} alt={image.filename} className="size-16 object-cover" />
                     </button>
-                    {(isMain || isSecondary) && (
-                      <div className="eyebrow mt-1 text-center">
-                        {isMain ? 'principal' : 'segunda'}
-                      </div>
-                    )}
+                    {isMain && <div className="eyebrow mt-1 text-center">elegida</div>}
                   </li>
                 )
               })}
             </ul>
+          )}
+
+          {/* El historial no se muestra: se ofrece. Es la diferencia entre una
+              pantalla que te enseña todo lo que has subido nunca y una que
+              enseña con qué estás trabajando ahora. */}
+          {recentUploads.length > 0 && (
+            <details className="mt-5">
+              <summary className="cursor-pointer text-[12px] text-ink-3 transition-colors hover:text-ink-2">
+                O reutilizar una que ya habías subido ({recentUploads.length})
+              </summary>
+              <ul className="mt-3 flex flex-wrap gap-2.5">
+                {recentUploads.map((image) => (
+                  <li key={image.id}>
+                    <button
+                      type="button"
+                      title={image.filename}
+                      onClick={() => {
+                        setUploads((prev) =>
+                          prev.some((u) => u.id === image.id) ? prev : [image, ...prev],
+                        )
+                        setSelected(image)
+                      }}
+                      className="block overflow-hidden rounded-xs ring-1 ring-rule transition-all hover:ring-ink-3"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={image.url} alt={image.filename} className="size-14 object-cover" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
 
           {products.length > 0 && (

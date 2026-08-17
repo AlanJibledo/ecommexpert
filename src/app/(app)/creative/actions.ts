@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { db } from '@/core/db'
 import { requirePermission } from '@/lib/session'
 import { enqueue } from '@/core/jobs/queue'
-import { STYLE_LABEL, type CreativeStyle } from '@/modules/creative/domain/prompt'
+import { MAX_INSTRUCTION, STYLE_LABEL, type CreativeStyle } from '@/modules/creative/domain/prompt'
 import { PRESET_BY_KEY } from '@/modules/creative/domain/presets'
 
 /**
@@ -119,9 +119,6 @@ export interface PresetGenerationInput {
   /** Recortes que quieres. Vacío = sólo la maestra. */
   formats?: string[]
 }
-
-/** Tope de la instrucción. Más allá, los modelos empiezan a ignorar el final. */
-const MAX_INSTRUCTION = 1500
 
 /**
  * Recortes válidos.

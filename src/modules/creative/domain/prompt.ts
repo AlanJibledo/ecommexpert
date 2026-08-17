@@ -219,6 +219,18 @@ export function buildPresetPrompt(input: PresetPromptInput): {
 // Instrucción libre
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Tope de la instrucción libre, en caracteres.
+ *
+ * Vive aquí y no en la pantalla ni en la acción porque las dos lo necesitan y
+ * tienen que coincidir: como número escrito dos veces, el contador de la
+ * interfaz y la validación del servidor se desincronizan en cuanto alguien
+ * cambia uno. Unos 5000 caracteres son ~800 palabras, de sobra para describir
+ * escena, luz, encuadre y lo que no quieres, sin llegar al punto en que los
+ * modelos de imagen empiezan a soltar lastre del final del prompt.
+ */
+export const MAX_INSTRUCTION = 5000
+
 export interface FreePromptInput {
   /** Lo que escribió la persona. Es el cuerpo del encargo. */
   instruction: string
