@@ -8,6 +8,7 @@ import {
   type CreativePreset,
   type PresetCategory,
 } from '@/modules/creative/domain/presets'
+import type { ProviderStatus } from '@/modules/creative/readiness'
 import { Button, Field, Note, Panel, Section, fieldProps, inputClass, money } from '@/ui/primitives'
 import { Icon } from '@/ui/icon'
 import { CropStrip, PresetPreview } from './preview'
@@ -21,14 +22,17 @@ import { requestPresetGeneration, type GenerateState } from './actions'
  *   1. **Tu imagen.** Se sube desde el equipo. Ya no hace falta tener Dropi
  *      conectado: la foto casi siempre está en el teléfono o la mandó el
  *      proveedor por WhatsApp.
- *   2. **El diseño.** Un catálogo de composiciones probadas para dropshipping,
- *      cada una con lo que hace bien y con cuándo NO usarla.
+ *   2. **El diseño.** Un catálogo de composiciones probadas para dropshipping.
  *   3. **Los textos y el fondo**, con la vista previa actualizándose a cada
  *      tecla.
  *
- * La vista previa se dibuja en el navegador con tu propia foto. No es el
- * resultado —el modelo reinterpreta la escena— pero sí dice la verdad sobre el
- * encuadre: dónde queda el producto, dónde el texto y qué se sale al recortar.
+ * ── Sobre la densidad ───────────────────────────────────────────────────────
+ *
+ * Cada diseño llevaba su descripción y su advertencia impresas en la tarjeta:
+ * diez tarjetas × tres bloques de texto = una pared que nadie lee, con la
+ * advertencia en color de alerta repetida diez veces hasta perder todo su peso.
+ * Ahora la rejilla es una hoja de contactos —miniatura y nombre— y la letra
+ * aparece sólo para el diseño elegido, que es el único momento en que importa.
  */
 
 export interface UploadedImage {
@@ -43,9 +47,8 @@ export interface UploadedImage {
 export interface StudioProps {
   recentUploads: UploadedImage[]
   products: { id: string; name: string; imageUrl: string | null }[]
-  providers: { key: string; label: string }[]
+  providers: ProviderStatus[]
   defaultProvider: string
-  mockMode: boolean
   spentTodayCents: number
   capCents: number
   seesCosts: boolean
@@ -56,7 +59,6 @@ export function Studio({
   products,
   providers,
   defaultProvider,
-  mockMode,
   spentTodayCents,
   capCents,
   seesCosts,
@@ -68,17 +70,24 @@ export function Studio({
   const [paletteKey, setPaletteKey] = useState('neutral')
   const [productName, setProductName] = useState('')
   const [texts, setTexts] = useState<Record<string, string>>({})
-  const [provider, setProvider] = useState(defaultProvider)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [result, setResult] = useState<GenerateState | null>(null)
   const [pending, start] = useTransition()
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const preset = useMemo(
-    () => PRESETS.find((p) => p.key === presetKey) ?? PRESETS[0],
-    [presetKey],
-  )
+  // Arranca en un proveedor que de verdad pueda generar. Preseleccionar uno
+  // bloqueado es exactamente cómo se llegaba a pulsar «Generar» esperando
+  // OpenAI y recibir el simulado.
+  const [provider, setProvider] = useState(() => {
+    const preferred = providers.find((p) => p.key === defaultProvider)
+    if (preferred?.ready) return defaultProvider
+    return providers.find((p) => p.ready && p.key !== 'mock')?.key ?? 'mock'
+  })
+
+  const preset = useMemo(() => PRESETS.find((p) => p.key === presetKey) ?? PRESETS[0], [presetKey])
+  const chosen = providers.find((p) => p.key === provider)
+  const willSimulate = !chosen?.ready || provider === 'mock'
 
   const byCategory = useMemo(() => {
     const groups = new Map<PresetCategory, CreativePreset[]>()
@@ -122,18 +131,22 @@ export function Studio({
   const capReached = capCents > 0 && spentTodayCents >= capCents
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
+    <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
       {/* ── Izquierda: los tres pasos ─────────────────────────────────── */}
-      <div className="space-y-12">
+      <div className="space-y-11">
         {/* Paso 1 — imagen */}
-        <Section title="1 · Tu imagen" note="Sube la foto del producto desde tu equipo. No hace falta tener Dropi conectado." index={0}>
+        <Section
+          title="1 · Tu imagen"
+          note="Súbela desde tu equipo. No hace falta tener ningún proveedor conectado."
+          index={0}
+        >
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
               void upload(e.dataTransfer.files)
             }}
-            className="rounded-md border border-dashed border-field bg-sunken/40 px-6 py-8 text-center transition-colors hover:border-ink-3"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule-soft pb-4 transition-colors"
           >
             <input
               ref={inputRef}
@@ -143,20 +156,12 @@ export function Studio({
               className="sr-only"
               onChange={(e) => void upload(e.target.files)}
             />
-            <p className="text-[13px] text-ink-2">
-              Arrastra tus fotos aquí, o
-            </p>
-            <Button
-              type="button"
-              className="mt-3"
-              disabled={uploading}
-              onClick={() => inputRef.current?.click()}
-            >
+            <Button type="button" disabled={uploading} onClick={() => inputRef.current?.click()}>
               <Icon name="Plus" className="size-3.5" />
               {uploading ? 'Subiendo…' : 'Elegir archivos'}
             </Button>
-            <p className="mt-3 text-[11px] text-ink-3">
-              JPG, PNG, WebP o HEIC · hasta 15 MB · se reducen y normalizan solas
+            <p className="text-[12px] text-ink-3">
+              o arrástralas aquí · JPG, PNG, WebP o HEIC · hasta 15 MB
             </p>
           </div>
 
@@ -165,54 +170,51 @@ export function Studio({
           </div>
 
           {uploads.length > 0 && (
-            <div className="mt-5">
-              <div className="eyebrow mb-2.5">Tus imágenes</div>
-              <ul className="flex flex-wrap gap-3">
-                {uploads.map((image) => {
-                  const isMain = selected?.id === image.id
-                  const isSecondary = secondary?.id === image.id
-                  return (
-                    <li key={image.id}>
-                      <button
-                        type="button"
-                        onClick={() => setSelected(image)}
-                        onDoubleClick={() => setSecondary(image)}
-                        title={`${image.filename} · doble clic para usarla como segunda imagen`}
-                        className={`block overflow-hidden rounded-xs ring-2 transition-all ${
-                          isMain
-                            ? 'ring-accent'
-                            : isSecondary
-                              ? 'ring-caution'
-                              : 'ring-rule hover:ring-ink-3'
-                        }`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={image.url} alt={image.filename} className="size-20 object-cover" />
-                      </button>
-                      {(isMain || isSecondary) && (
-                        <div className="eyebrow mt-1 text-center">
-                          {isMain ? 'principal' : 'segunda'}
-                        </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-              {preset.layout.secondary && (
-                <p className="mt-2.5 text-[11px] text-ink-3">
-                  Este diseño usa dos imágenes. Haz doble clic en otra para ponerla como
-                  «antes» o alternativa.
-                </p>
-              )}
-            </div>
+            <ul className="mt-5 flex flex-wrap gap-3">
+              {uploads.map((image) => {
+                const isMain = selected?.id === image.id
+                const isSecondary = secondary?.id === image.id
+                return (
+                  <li key={image.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(image)}
+                      onDoubleClick={() => setSecondary(image)}
+                      title={`${image.filename} · doble clic para usarla como segunda imagen`}
+                      className={`block overflow-hidden rounded-xs ring-1 transition-all duration-[130ms] ${
+                        isMain
+                          ? 'ring-2 ring-ink'
+                          : isSecondary
+                            ? 'ring-2 ring-caution'
+                            : 'ring-rule hover:ring-ink-3'
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={image.url} alt={image.filename} className="size-16 object-cover" />
+                    </button>
+                    {(isMain || isSecondary) && (
+                      <div className="eyebrow mt-1 text-center">
+                        {isMain ? 'principal' : 'segunda'}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          {preset.layout.secondary && uploads.length > 0 && (
+            <p className="mt-2.5 text-[11px] text-ink-3">
+              Este diseño usa dos imágenes. Doble clic en otra para ponerla como «antes».
+            </p>
           )}
 
           {products.length > 0 && (
             <details className="mt-5">
-              <summary className="cursor-pointer text-[12px] text-ink-3 hover:text-ink-2">
-                O usar una foto del catálogo de Dropi
+              <summary className="cursor-pointer text-[12px] text-ink-3 transition-colors hover:text-ink-2">
+                O usar una foto del catálogo
               </summary>
-              <ul className="mt-3 flex flex-wrap gap-3">
+              <ul className="mt-3 flex flex-wrap gap-2.5">
                 {products
                   .filter((p) => p.imageUrl)
                   .slice(0, 24)
@@ -235,7 +237,7 @@ export function Studio({
                         className="block overflow-hidden rounded-xs ring-1 ring-rule transition-all hover:ring-ink-3"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={product.imageUrl!} alt="" className="size-16 object-cover" />
+                        <img src={product.imageUrl!} alt="" className="size-14 object-cover" />
                       </button>
                     </li>
                   ))}
@@ -244,17 +246,13 @@ export function Studio({
           )}
         </Section>
 
-        {/* Paso 2 — diseño */}
-        <Section
-          title="2 · El diseño"
-          note="Composiciones probadas en dropshipping. Cada una dice para qué sirve y cuándo no usarla."
-          index={1}
-        >
-          <div className="space-y-7">
+        {/* Paso 2 — diseño: hoja de contactos, sin letra por tarjeta */}
+        <Section title="2 · El diseño" index={1}>
+          <div className="space-y-6">
             {byCategory.map(([category, list]) => (
               <div key={category}>
-                <div className="eyebrow mb-3">{CATEGORY_LABEL[category]}</div>
-                <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="eyebrow mb-2.5">{CATEGORY_LABEL[category]}</div>
+                <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 xl:grid-cols-5">
                   {list.map((item) => {
                     const active = item.key === presetKey
                     return (
@@ -263,31 +261,34 @@ export function Studio({
                           type="button"
                           onClick={() => setPresetKey(item.key)}
                           aria-pressed={active}
-                          className={`w-full rounded-sm border p-3 text-left transition-all ${
-                            active
-                              ? 'border-ink bg-sunken'
-                              : 'border-rule hover:border-ink-3 hover:bg-sunken/50'
-                          }`}
+                          className="w-full text-left"
                         >
-                          <div style={{ containerType: 'inline-size' }}>
+                          <div
+                            style={{ containerType: 'inline-size' }}
+                            className={`overflow-hidden rounded-xs ring-1 transition-all duration-[130ms] ${
+                              active ? 'ring-2 ring-ink' : 'ring-rule hover:ring-ink-3'
+                            }`}
+                          >
                             <PresetPreview
                               preset={item}
                               imageUrl={selected?.url}
                               secondaryUrl={secondary?.url}
-                              texts={{ hook: 'Titular', support: 'Apoyo', price: '$599', badge: 'Sello' }}
+                              texts={{
+                                hook: 'Titular',
+                                support: 'Apoyo',
+                                price: '$599',
+                                badge: 'Sello',
+                              }}
                               paletteKey={paletteKey}
                             />
                           </div>
-                          <div className="mt-2.5 flex items-center gap-2">
-                            <span className="text-[13px] font-medium text-ink">{item.label}</span>
-                            {active && <Icon name="Check" className="size-3.5 text-ink" />}
-                          </div>
-                          <p className="mt-1 text-[11px] leading-snug text-ink-2">
-                            {item.description}
-                          </p>
-                          <p className="mt-1.5 text-[11px] leading-snug text-caution">
-                            {item.avoidWhen}
-                          </p>
+                          <span
+                            className={`mt-1.5 block truncate text-[12px] ${
+                              active ? 'font-medium text-ink' : 'text-ink-2'
+                            }`}
+                          >
+                            {item.label}
+                          </span>
                         </button>
                       </li>
                     )
@@ -295,6 +296,18 @@ export function Studio({
                 </ul>
               </div>
             ))}
+          </div>
+
+          {/* La letra del diseño elegido, una sola vez. Repetida en las diez
+              tarjetas dejaba de leerse. */}
+          <div className="mt-6 border-l-2 border-l-rule pl-4">
+            <h3 className="text-[13px] font-medium text-ink">{preset.label}</h3>
+            <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-ink-2">
+              {preset.description}
+            </p>
+            <p className="mt-1.5 max-w-xl text-[12px] leading-relaxed text-caution">
+              {preset.avoidWhen}
+            </p>
           </div>
         </Section>
 
@@ -304,7 +317,7 @@ export function Studio({
             <Field
               id="st-product"
               label="Qué es el producto"
-              help="Ayuda al modelo a entender qué está viendo. Si viene del catálogo se llena solo."
+              help="Ayuda al modelo a entender qué está viendo."
             >
               <input
                 {...fieldProps('st-product', { help: true })}
@@ -316,11 +329,7 @@ export function Studio({
             </Field>
 
             {preset.fields.map((field) => (
-              <Field
-                key={field.slot}
-                id={`st-${field.slot}`}
-                label={field.required ? field.label : `${field.label}`}
-              >
+              <Field key={field.slot} id={`st-${field.slot}`} label={field.label}>
                 <input
                   {...fieldProps(`st-${field.slot}`, {})}
                   className={inputClass}
@@ -334,7 +343,7 @@ export function Studio({
 
           <div className="mt-6">
             <div className="eyebrow mb-2.5">Paleta de fondo</div>
-            <ul className="flex flex-wrap gap-2.5">
+            <ul className="flex flex-wrap gap-2">
               {PALETTES.map((palette) => (
                 <li key={palette.key}>
                   <button
@@ -342,8 +351,8 @@ export function Studio({
                     onClick={() => setPaletteKey(palette.key)}
                     aria-pressed={palette.key === paletteKey}
                     title={palette.label}
-                    className={`size-9 rounded-sm ring-2 transition-all ${
-                      palette.key === paletteKey ? 'ring-ink' : 'ring-rule hover:ring-ink-3'
+                    className={`size-8 rounded-sm ring-1 transition-all duration-[130ms] ${
+                      palette.key === paletteKey ? 'ring-2 ring-ink' : 'ring-rule hover:ring-ink-3'
                     }`}
                     style={{ background: palette.css }}
                   >
@@ -379,9 +388,8 @@ export function Studio({
           </div>
 
           <p className="mt-3 text-[11px] leading-relaxed text-ink-3">
-            Es una maqueta del encuadre, no el resultado: el modelo reinterpreta la escena
-            entera. Lo que sí es fiel es dónde queda el producto, dónde el texto y qué se
-            sale al recortar.
+            Es una maqueta del encuadre, no el resultado: el modelo reinterpreta la escena entera.
+            Lo fiel es dónde queda el producto, dónde el texto y qué se sale al recortar.
           </p>
 
           <div className="mt-5 border-t border-rule-soft pt-4">
@@ -406,34 +414,30 @@ export function Studio({
                 {providers.map((p) => (
                   <option key={p.key} value={p.key}>
                     {p.label}
+                    {p.ready || p.key === 'mock' ? '' : ' — no disponible'}
                   </option>
                 ))}
               </select>
             </Field>
 
-            {mockMode && (
-              <Note tone="caution">
-                Modo simulado: se producen imágenes de marcador sin costo. Cambia{' '}
-                <code className="font-mono">AI_PROVIDER_MODE=live</code> en{' '}
-                <code className="font-mono">.env</code> para generar de verdad.
-              </Note>
-            )}
+            {/* Por qué ese modelo no está disponible, con el arreglo exacto. La
+                versión anterior sólo decía «modo simulado» al final del panel y
+                dejaba el botón diciendo «Generar». */}
+            {chosen && !chosen.ready && <Note tone="caution">{chosen.fix}</Note>}
 
-            {seesCosts && capCents > 0 && (
+            {seesCosts && capCents > 0 && !willSimulate && (
               <p className="figure text-[11px] text-ink-3">
                 Hoy {money(spentTodayCents, 'USD')} de {money(capCents, 'USD')}
               </p>
             )}
 
             {missingRequired.length > 0 && (
-              <Note tone="caution">
-                Este diseño necesita: {missingRequired.join(', ')}.
-              </Note>
+              <Note tone="caution">Este diseño necesita: {missingRequired.join(', ')}.</Note>
             )}
 
             {!selected && <Note tone="caution">Sube o elige una imagen para empezar.</Note>}
 
-            {capReached && (
+            {capReached && !willSimulate && (
               <Note tone="negative">
                 Alcanzaste el tope de gasto de hoy. Súbelo en Configuración o espera a mañana.
               </Note>
@@ -448,7 +452,7 @@ export function Studio({
             <Button
               variant="primary"
               className="w-full"
-              disabled={!canGenerate || pending || capReached}
+              disabled={!canGenerate || pending || (capReached && !willSimulate)}
               onClick={() =>
                 start(async () => {
                   setResult(
@@ -471,12 +475,17 @@ export function Studio({
               }
             >
               <Icon name="Sparkle" className="size-3.5" />
-              {pending ? 'Encolando…' : 'Generar los tres formatos'}
+              {pending
+                ? 'Encolando…'
+                : willSimulate
+                  ? 'Generar simulación'
+                  : 'Generar los tres formatos'}
             </Button>
 
             <p className="text-[11px] leading-relaxed text-ink-3">
-              Se genera una imagen maestra y de ahí salen los tres formatos. Aparecerán en la
-              galería en cuanto terminen.
+              {willSimulate
+                ? 'La simulación no llama a ningún modelo: devuelve un marcador con el prompt encima para probar el flujo. No limpia el producto ni quita el fondo.'
+                : 'Se genera una imagen maestra y de ahí salen los tres formatos. Aparecerán en la galería en cuanto terminen.'}
             </p>
           </div>
         </Panel>

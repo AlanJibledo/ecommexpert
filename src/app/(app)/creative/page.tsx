@@ -1,9 +1,10 @@
+import Link from 'next/link'
 import { db } from '@/core/db'
 import { requirePageAccess } from '@/lib/session'
 import { can } from '@/core/rbac'
 import { getStorage } from '@/core/ports/local-storage'
 import { dailyCapCents, spentTodayCents } from '@/core/usage/budget'
-import { availableImageProviders, isLiveMode } from '@/modules/creative/providers'
+import { studioReadiness } from '@/modules/creative/readiness'
 import { registry } from '@/modules'
 import { Empty, Note, Section, Tag, money, stagger } from '@/ui/primitives'
 import { PageHeader } from '@/ui/table'
@@ -23,34 +24,41 @@ export default async function CreativePage() {
 
   const storage = getStorage()
 
-  const [uploads, products, generations, spent, cap, providerSetting] = await Promise.all([
-    db.upload.findMany({
-      where: { orgId: session.org.id },
-      orderBy: { createdAt: 'desc' },
-      take: 24,
-    }),
-    db.product.findMany({
-      where: { orgId: session.org.id, active: true },
-      orderBy: { name: 'asc' },
-      take: 60,
-      select: { id: true, name: true, imageUrls: true },
-    }),
-    db.generation.findMany({
-      where: { orgId: session.org.id },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-      include: {
-        product: { select: { name: true } },
-        upload: { select: { filename: true } },
-        assets: { orderBy: { format: 'asc' } },
-      },
-    }),
-    spentTodayCents(session.org.id),
-    dailyCapCents(session.org.id),
-    db.orgSetting.findUnique({
-      where: { orgId_key: { orgId: session.org.id, key: 'creative.defaultImageProvider' } },
-    }),
-  ])
+  const [uploads, products, generations, spent, cap, providerSetting, readiness] =
+    await Promise.all([
+      db.upload.findMany({
+        where: { orgId: session.org.id },
+        orderBy: { createdAt: 'desc' },
+        take: 24,
+      }),
+      db.product.findMany({
+        where: { orgId: session.org.id, active: true },
+        orderBy: { name: 'asc' },
+        take: 60,
+        select: { id: true, name: true, imageUrls: true },
+      }),
+      db.generation.findMany({
+        where: { orgId: session.org.id },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        include: {
+          product: { select: { name: true } },
+          upload: { select: { filename: true } },
+          assets: { orderBy: { format: 'asc' } },
+        },
+      }),
+      spentTodayCents(session.org.id),
+      dailyCapCents(session.org.id),
+      db.orgSetting.findUnique({
+        where: {
+          orgId_key: {
+            orgId: session.org.id,
+            key: 'creative.defaultImageProvider',
+          },
+        },
+      }),
+      studioReadiness(session.org.id),
+    ])
 
   const defaultProvider =
     typeof providerSetting?.value === 'string' ? providerSetting.value : 'openai'
@@ -62,7 +70,7 @@ export default async function CreativePage() {
         subtitle="Sube tu foto, elige un diseño y saca los tres formatos de Meta"
         actions={
           <div className="flex items-center gap-4">
-            {!isLiveMode() && <Tag tone="caution">Modo simulado</Tag>}
+            {!readiness.anyReady && <Tag tone="caution">Modo simulado</Tag>}
             {seesCosts && (
               <span className="figure text-[12px] text-ink-3">
                 Hoy {money(spent, 'USD')}
@@ -72,6 +80,44 @@ export default async function CreativePage() {
           </div>
         }
       />
+
+      {/* Arriba y con los pasos exactos. Antes esto era una nota pequeña al
+          final de un panel con scroll, y quien elegía «OpenAI» se llevaba un
+          marcador simulado creyendo que el modelo lo había hecho mal. */}
+      {canGenerate && !readiness.anyReady && (
+        <div className="mb-10 border-l-2 border-l-caution py-1 pl-4">
+          <h2 className="text-[14px] font-medium text-ink">
+            Ningún modelo real está activo: todo lo que generes será una simulación
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-2">
+            La simulación devuelve un marcador con el prompt escrito encima. No limpia el producto,
+            no quita el fondo y no rediseña nada: no llama a ningún modelo. Para generar de verdad
+            hacen falta las dos cosas:
+          </p>
+          <ol className="mt-3 max-w-2xl list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-ink-2 marker:text-ink-3">
+            <li>
+              Poner <code className="font-mono text-[12px] text-ink">AI_PROVIDER_MODE=live</code> en
+              el archivo <code className="font-mono text-[12px] text-ink">.env</code> y reiniciar el
+              servidor. Es la guarda que evita facturar por descuido.
+            </li>
+            <li>
+              Cargar tu llave de OpenAI o de Google Gemini en{' '}
+              <Link
+                href="/configuracion"
+                className="underline decoration-rule underline-offset-4 transition-colors hover:text-ink"
+              >
+                Configuración → Conexiones
+              </Link>
+              .
+            </li>
+          </ol>
+          {readiness.live && (
+            <p className="mt-3 max-w-2xl text-[12px] text-ink-3">
+              El modo real ya está encendido; sólo falta la llave.
+            </p>
+          )}
+        </div>
+      )}
 
       {!canGenerate ? (
         <Note>Tu rol puede ver la biblioteca pero no generar creativos.</Note>
@@ -90,9 +136,8 @@ export default async function CreativePage() {
             name: p.name,
             imageUrl: p.imageUrls[0] ?? null,
           }))}
-          providers={availableImageProviders()}
+          providers={readiness.providers}
           defaultProvider={defaultProvider}
-          mockMode={!isLiveMode()}
           spentTodayCents={spent}
           capCents={cap}
           seesCosts={seesCosts}
@@ -103,8 +148,8 @@ export default async function CreativePage() {
         <Section title="Generaciones recientes" index={0}>
           {generations.length === 0 ? (
             <Empty title="Aún no has generado nada">
-              Sube una foto, elige un diseño y pulsa «Generar». Los tres formatos aparecerán
-              aquí y en la Biblioteca.
+              Sube una foto, elige un diseño y pulsa «Generar». Los tres formatos aparecerán aquí y
+              en la Biblioteca.
             </Empty>
           ) : (
             <ul className="divide-y divide-rule-soft">

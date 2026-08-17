@@ -75,11 +75,32 @@ export interface PresetPromptContext {
   hasReference: boolean
 }
 
-/** Instrucciones que se aplican a TODOS los presets, pase lo que pase. */
+/**
+ * Instrucciones que se aplican a TODOS los presets, pase lo que pase.
+ *
+ * ── Por qué el recorte se pide explícitamente ───────────────────────────────
+ *
+ * Con una imagen de referencia, el modelo la trata como el punto de partida de
+ * una EDICIÓN: si nadie le dice que tire el fondo, conserva la mesa, la mano,
+ * la marca de agua y el collage de catálogo que traía la foto del proveedor, y
+ * se limita a retocar alrededor. Decir «fondo liso» describe el destino pero no
+ * ordena deshacerse del origen, y el resultado es la foto de siempre con otra
+ * luz.
+ *
+ * Así que se ordena en dos tiempos —quita el fondo, luego coloca el producto en
+ * la escena nueva— y se limita la limpieza a suciedad y ruido, nunca a la forma
+ * ni al color: el cliente recibe el objeto físico y tiene que reconocerlo.
+ */
 export function guardrails(ctx: PresetPromptContext): string {
   return [
     ctx.hasReference
-      ? 'Usa el producto de la imagen de referencia EXACTAMENTE como es: no cambies su forma, color, proporciones, materiales, logotipos ni texto impreso. Es un producto físico real que se le enviará al cliente y debe ser reconocible como el mismo objeto.'
+      ? [
+          'Usa el producto de la imagen de referencia EXACTAMENTE como es: no cambies su forma, color, proporciones, materiales, logotipos ni texto impreso. Es un producto físico real que se le enviará al cliente y debe ser reconocible como el mismo objeto.',
+          'Extrae ÚNICAMENTE el producto y descarta por completo el fondo original de esa foto, junto con cualquier mano, maniquí, mesa, superficie, marca de agua, texto, precio, collage, viñeta o borde de catálogo que lo acompañe.',
+          'Recorta por la silueta real, con bordes limpios y sin halo: respeta partes translúcidas, cables, correas, asas y detalles finos en vez de comérselos.',
+          'Limpia polvo, pelusa, huellas, reflejos sucios, ruido de compresión y dominantes de color de la foto original. Limpiar es quitar suciedad de la toma, no rediseñar el objeto.',
+          'Vuelve a iluminar el producto para que encaje con la escena que se describe abajo, con sombra propia coherente con esa luz.',
+        ].join(' ')
       : `Producto: ${ctx.productName}. Represéntalo de forma realista y verosímil.`,
     `Personas, ropa y entornos coherentes con ${ctx.country}: rasgos latinoamericanos, no estadounidenses ni europeos.`,
     'Sin marcas de agua, sin logotipos ajenos, sin collage, sin bordes, sin texto adicional al indicado.',
