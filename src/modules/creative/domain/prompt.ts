@@ -1,4 +1,10 @@
-import { PALETTES, PRESET_BY_KEY, type PresetPromptContext } from './presets'
+import {
+  COMPOSITION_GUARD,
+  PALETTES,
+  PRESET_BY_KEY,
+  guardrails,
+  type PresetPromptContext,
+} from './presets'
 
 /**
  * Construcción de prompts. Lógica pura: sin red, sin base de datos, testeable.
@@ -207,4 +213,77 @@ export function buildPresetPrompt(input: PresetPromptInput): {
   }
 
   return { prompt: preset.prompt(context), warnings, presetLabel: preset.label }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Instrucción libre
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface FreePromptInput {
+  /** Lo que escribió la persona. Es el cuerpo del encargo. */
+  instruction: string
+  productName: string
+  productDescription?: string | null
+  country: string
+  language: string
+  hasReference: boolean
+}
+
+/**
+ * Prompt a partir de una instrucción escrita a mano.
+ *
+ * Existe porque elegir entre diez composiciones cerradas no cubre lo que la
+ * gente quiere pedir de verdad («ponlo sobre mármol con una planta detrás»), y
+ * la rejilla obligaba a aproximarse a la idea en vez de decirla.
+ *
+ * Lo que NO se deja al criterio de quien escribe, porque es lo que hace que la
+ * imagen sirva para vender y no sólo para verse bien:
+ *
+ *   · Los guardarraíles de producto —no alterar el objeto, quitar el fondo
+ *     original, recortar por la silueta, limpiar sin rediseñar—. Van DELANTE,
+ *     que es donde los modelos les hacen más caso.
+ *   · La guarda de composición, para que los recortes a 1:1, 4:5 y 9:16 no
+ *     decapiten nada.
+ *   · La limpieza de promesas que Meta rechaza. Aquí importa más que nunca:
+ *     antes los textos venían de campos acotados y ahora el texto es libre, así
+ *     que es la única barrera entre «cura la artritis» y una cuenta restringida.
+ */
+export function buildFreePrompt(input: FreePromptInput): {
+  prompt: string
+  warnings: string[]
+} {
+  const warnings: string[] = []
+  const { clean, removed } = sanitizeClaims(input.instruction)
+  if (removed.length) {
+    warnings.push(
+      `Se quitó de tu instrucción, porque Meta rechaza el anuncio: ${removed.join(', ')}`,
+    )
+  }
+
+  const instruction = clean.trim()
+  if (!instruction) {
+    warnings.push('Tu instrucción quedó vacía tras la limpieza; se usó un encargo genérico.')
+  }
+
+  const context: PresetPromptContext = {
+    productName: input.productName,
+    productDescription: input.productDescription,
+    country: input.country,
+    language: input.language,
+    palette: 'la que pida la instrucción',
+    hasReference: input.hasReference,
+  }
+
+  return {
+    prompt: [
+      guardrails(context),
+      input.productDescription ? `Contexto del producto: ${input.productDescription}.` : '',
+      `Encargo: ${instruction || `fotografía de producto limpia y comercial de ${input.productName}`}`,
+      `Cualquier texto que aparezca en la imagen debe ir en ${input.language}, corto y perfectamente legible.`,
+      COMPOSITION_GUARD,
+    ]
+      .filter(Boolean)
+      .join(' '),
+    warnings,
+  }
 }

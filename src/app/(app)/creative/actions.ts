@@ -106,8 +106,10 @@ export interface PresetGenerationInput {
   uploadId?: string
   /** Producto del catálogo, cuando la foto viene de ahí. */
   productId?: string
-  presetKey: string
-  paletteKey: string
+  /** Instrucción escrita a mano. Es el camino principal desde que el paso 2 es un campo libre. */
+  instruction?: string
+  presetKey?: string
+  paletteKey?: string
   provider: string
   productName?: string
   hook?: string
@@ -117,6 +119,9 @@ export interface PresetGenerationInput {
   /** Recortes que quieres. Vacío = sólo la maestra. */
   formats?: string[]
 }
+
+/** Tope de la instrucción. Más allá, los modelos empiezan a ignorar el final. */
+const MAX_INSTRUCTION = 1500
 
 /**
  * Recortes válidos.
@@ -139,8 +144,22 @@ export async function requestPresetGeneration(
 ): Promise<GenerateState> {
   const session = await requirePermission('creative.generate')
 
-  const preset = PRESET_BY_KEY.get(input.presetKey)
-  if (!preset) return { ok: false, message: 'Ese diseño no existe.' }
+  const instruction = (input.instruction ?? '').trim()
+  // El diseño preestablecido sigue existiendo para los encargos ya guardados y
+  // para la API; la pantalla dejó de ofrecerlo cuando el paso 2 pasó a ser un
+  // campo libre.
+  const preset = input.presetKey ? PRESET_BY_KEY.get(input.presetKey) : undefined
+  if (input.presetKey && !preset) return { ok: false, message: 'Ese diseño no existe.' }
+
+  if (!instruction && !preset) {
+    return { ok: false, message: 'Escribe qué quieres que haga el modelo con tu imagen.' }
+  }
+  if (instruction.length > MAX_INSTRUCTION) {
+    return {
+      ok: false,
+      message: `La instrucción es muy larga (${instruction.length} caracteres). Máximo ${MAX_INSTRUCTION}: más allá, los modelos empiezan a ignorar el final.`,
+    }
+  }
 
   if (!input.uploadId && !input.productId) {
     return { ok: false, message: 'Elige una imagen antes de generar.' }
@@ -166,7 +185,7 @@ export async function requestPresetGeneration(
     productId = product.id
   }
 
-  const missing = preset.fields
+  const missing = (preset?.fields ?? [])
     .filter((f) => f.required && !String(input[f.slot] ?? '').trim())
     .map((f) => f.label)
   if (missing.length) {
@@ -184,7 +203,7 @@ export async function requestPresetGeneration(
     data: {
       orgId: session.org.id,
       productId,
-      angle: input.hook || preset.label,
+      angle: instruction || input.hook || preset?.label || 'Encargo libre',
       hooks: [input.hook, input.support].filter((v): v is string => Boolean(v)),
       createdBy: session.user.id,
     },
@@ -196,11 +215,12 @@ export async function requestPresetGeneration(
       briefId: brief.id,
       productId,
       uploadId: input.uploadId ?? null,
-      presetKey: input.presetKey,
+      presetKey: preset?.key ?? null,
       kind: 'IMAGE',
       provider: input.provider,
       model: 'pendiente',
       params: {
+        instruction: instruction || undefined,
         paletteKey: input.paletteKey,
         productName: input.productName,
         hook: input.hook,
@@ -226,6 +246,6 @@ export async function requestPresetGeneration(
   const cuantas = formats.length + 1 // los recortes más la maestra
   return {
     ok: true,
-    message: `«${preset.label}» encolado. Saldrán ${cuantas} ${cuantas === 1 ? 'imagen' : 'imágenes'}: la maestra${formats.length ? ` y ${formats.length} recorte${formats.length === 1 ? '' : 's'}` : ' y ningún recorte'}.`,
+    message: `${preset ? `«${preset.label}»` : 'Encargo'} encolado. Saldrán ${cuantas} ${cuantas === 1 ? 'imagen' : 'imágenes'}: la maestra${formats.length ? ` y ${formats.length} recorte${formats.length === 1 ? '' : 's'}` : ' y ningún recorte'}.`,
   }
 }

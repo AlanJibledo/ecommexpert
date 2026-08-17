@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildImagePrompt, sanitizeClaims } from '@/modules/creative/domain/prompt'
+import { buildFreePrompt, buildImagePrompt, sanitizeClaims } from '@/modules/creative/domain/prompt'
 import { PRESETS } from '@/modules/creative/domain/presets'
 import { imageProvider } from '@/modules/creative/providers'
 import { detectPaymentMode } from '@/modules/funnelish/module'
@@ -470,5 +470,54 @@ describe('meta · la jerarquía se lee de la Graph API', () => {
   it('un nombre ausente cae al id en vez de quedar vacío', async () => {
     respond([{ data: [{ id: '120250784695300481' }] }])
     expect((await client.campaigns('act_1'))[0].name).toBe('120250784695300481')
+  })
+})
+
+describe('creative · instrucción libre', () => {
+  const base = {
+    productName: 'Cepillo para perros',
+    country: 'MX',
+    language: 'es-MX',
+    hasReference: true,
+  }
+
+  it('conserva la instrucción de la persona', () => {
+    const { prompt } = buildFreePrompt({
+      ...base,
+      instruction: 'Ponlo sobre mármol blanco con una planta detrás',
+    })
+    expect(prompt).toContain('Ponlo sobre mármol blanco con una planta detrás')
+  })
+
+  it('los guardarraíles van SIEMPRE, aunque la instrucción no los pida', () => {
+    // Son lo que hace que la imagen sirva para vender. Dejarlos al criterio de
+    // quien escribe es cómo se acaba con el fondo del catálogo intacto.
+    const { prompt } = buildFreePrompt({ ...base, instruction: 'hazlo bonito' })
+    expect(prompt).toMatch(/descarta por completo el fondo original/)
+    expect(prompt).toMatch(/no cambies su forma, color, proporciones/)
+    expect(prompt).toMatch(/1:1, 4:5 y 9:16/)
+  })
+
+  it('limpia las promesas que hacen que Meta rechace el anuncio, y avisa', () => {
+    // Antes los textos venían de campos acotados; ahora el texto es libre, así
+    // que esta es la única barrera antes de una cuenta restringida.
+    const { prompt, warnings } = buildFreePrompt({
+      ...base,
+      instruction: 'Di que cura la artritis con resultados garantizados',
+    })
+    expect(prompt.toLowerCase()).not.toContain('cura la artritis')
+    expect(warnings.join(' ')).toMatch(/Se quitó de tu instrucción/)
+  })
+
+  it('sin referencia no pide un recorte que no puede hacer', () => {
+    const { prompt } = buildFreePrompt({ ...base, hasReference: false, instruction: 'en estudio' })
+    expect(prompt).not.toMatch(/descarta por completo el fondo original/)
+    expect(prompt).toContain('Cepillo para perros')
+  })
+
+  it('una instrucción que queda vacía tras limpiar no genera un prompt roto', () => {
+    const { prompt, warnings } = buildFreePrompt({ ...base, instruction: '   ' })
+    expect(prompt).toContain('Cepillo para perros')
+    expect(warnings.join(' ')).toMatch(/quedó vacía/)
   })
 })

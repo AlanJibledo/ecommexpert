@@ -5,7 +5,12 @@ import { getStorage } from '@/core/ports/local-storage'
 import { assertBudget, recordUsage } from '@/core/usage/budget'
 import type { AssetFormat } from '@/generated/prisma/enums'
 import { META_FORMATS, cropTo, extendWithBlur, prepareOutpaint } from '../domain/formats'
-import { buildImagePrompt, buildPresetPrompt, type CreativeStyle } from '../domain/prompt'
+import {
+  buildFreePrompt,
+  buildImagePrompt,
+  buildPresetPrompt,
+  type CreativeStyle,
+} from '../domain/prompt'
 import { imageProvider, isLiveMode, ProviderError } from '../providers'
 
 /**
@@ -90,6 +95,8 @@ export async function generateImageJob(payload: GenerateImagePayload): Promise<{
     productName?: string
     referenceUrl?: string
     formats?: AssetFormat[]
+    /** Instrucción escrita a mano. Gana sobre el diseño preestablecido. */
+    instruction?: string
   }
 
   await db.generation.update({
@@ -123,31 +130,41 @@ export async function generateImageJob(payload: GenerateImagePayload): Promise<{
     const productName =
       generation.product?.name ?? params.productName ?? 'el producto de la imagen'
 
-    // Con diseño preestablecido se usa su prompt afinado; sin él, el genérico.
-    const built = generation.presetKey
-      ? buildPresetPrompt({
-          presetKey: generation.presetKey,
+    // Tres orígenes de prompt, en orden de precedencia: lo que escribió la
+    // persona, un diseño preestablecido, o el genérico por estilo.
+    const built = params.instruction
+      ? buildFreePrompt({
+          instruction: params.instruction,
           productName,
           productDescription: generation.product?.description,
-          hook: params.hook,
-          support: params.support,
-          price: params.price,
-          badge: params.badge,
-          paletteKey: params.paletteKey ?? 'neutral',
           country: generation.brief?.targetCountry ?? 'MX',
           language: generation.brief?.language ?? 'es-MX',
           hasReference: Boolean(reference),
         })
-      : buildImagePrompt({
-          productName,
-          productDescription: generation.product?.description,
-          style: params.style ?? 'studio',
-          angle: generation.brief?.angle ?? 'beneficio principal del producto',
-          hook: params.hook,
-          country: generation.brief?.targetCountry ?? 'MX',
-          language: generation.brief?.language ?? 'es-MX',
-          hasReference: Boolean(reference),
-        })
+      : generation.presetKey
+        ? buildPresetPrompt({
+            presetKey: generation.presetKey,
+            productName,
+            productDescription: generation.product?.description,
+            hook: params.hook,
+            support: params.support,
+            price: params.price,
+            badge: params.badge,
+            paletteKey: params.paletteKey ?? 'neutral',
+            country: generation.brief?.targetCountry ?? 'MX',
+            language: generation.brief?.language ?? 'es-MX',
+            hasReference: Boolean(reference),
+          })
+        : buildImagePrompt({
+            productName,
+            productDescription: generation.product?.description,
+            style: params.style ?? 'studio',
+            angle: generation.brief?.angle ?? 'beneficio principal del producto',
+            hook: params.hook,
+            country: generation.brief?.targetCountry ?? 'MX',
+            language: generation.brief?.language ?? 'es-MX',
+            hasReference: Boolean(reference),
+          })
 
     const { prompt } = built
     const warnings = [...built.warnings]

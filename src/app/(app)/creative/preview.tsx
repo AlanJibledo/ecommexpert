@@ -182,3 +182,63 @@ export function CropStrip({
     </div>
   )
 }
+
+/**
+ * La foto tal cual, y cómo la van a cortar los tres formatos.
+ *
+ * Reemplaza a `PresetPreview` cuando el encargo es una instrucción libre: sin
+ * un diseño cerrado no hay geometría que anticipar, así que fingir una maqueta
+ * sería inventar. Lo único honesto que se puede enseñar es la imagen de partida
+ * y qué parte sobrevive a cada recorte — que es justo lo que hace falta saber
+ * para decidir si el producto está bien centrado antes de gastar.
+ */
+export function BasePreview({
+  imageUrl,
+  aspect = 2 / 3,
+  fit = 'contain',
+}: {
+  imageUrl?: string
+  aspect?: number
+  /** `contain` para ver la foto entera; `cover` para ver qué se sale al recortar. */
+  fit?: 'contain' | 'cover'
+}) {
+  return (
+    <div
+      className="relative w-full overflow-hidden rounded-sm bg-sunken ring-1 ring-rule"
+      style={{ aspectRatio: aspect }}
+    >
+      {imageUrl ? (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={imageUrl}
+          alt=""
+          className={`size-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`}
+        />
+      ) : (
+        <div className="grid size-full place-items-center text-[11px] text-ink-3">
+          Sube una imagen
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function BaseCropStrip({ imageUrl }: { imageUrl?: string }) {
+  const crops = [
+    { label: '1:1 feed', aspect: 1 },
+    { label: '4:5 feed', aspect: 4 / 5 },
+    { label: '9:16 reels', aspect: 9 / 16 },
+  ]
+
+  return (
+    <div className="flex items-start gap-4">
+      {crops.map((crop) => (
+        <figure key={crop.label} className="w-[86px]">
+          {/* `cover` aquí a propósito: la gracia de la tira es ver qué se pierde. */}
+          <BasePreview imageUrl={imageUrl} aspect={crop.aspect} fit="cover" />
+          <figcaption className="eyebrow mt-1.5">{crop.label}</figcaption>
+        </figure>
+      ))}
+    </div>
+  )
+}

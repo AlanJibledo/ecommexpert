@@ -67,7 +67,7 @@ export default async function CreativePage() {
     <>
       <PageHeader
         title="Estudio Creativo"
-        subtitle="Sube tu foto, elige un diseño y saca los tres formatos de Meta"
+        subtitle="Sube tu foto, dile al modelo qué hacer con ella y saca tus formatos de Meta"
         actions={
           <div className="flex items-center gap-4">
             {!readiness.anyReady && <Tag tone="caution">Modo simulado</Tag>}
@@ -148,8 +148,8 @@ export default async function CreativePage() {
         <Section title="Generaciones recientes" index={0}>
           {generations.length === 0 ? (
             <Empty title="Aún no has generado nada">
-              Sube una foto, elige un diseño y pulsa «Generar». Los tres formatos aparecerán aquí y
-              en la Biblioteca.
+              Sube una foto, escribe qué quieres que haga el modelo con ella y pulsa «Generar». Lo
+              que salga aparece aquí y en la Biblioteca.
             </Empty>
           ) : (
             <ul className="divide-y divide-rule-soft">

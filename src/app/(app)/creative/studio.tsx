@@ -1,17 +1,10 @@
 'use client'
 
-import { useMemo, useRef, useState, useTransition } from 'react'
-import {
-  CATEGORY_LABEL,
-  PALETTES,
-  PRESETS,
-  type CreativePreset,
-  type PresetCategory,
-} from '@/modules/creative/domain/presets'
+import { useRef, useState, useTransition } from 'react'
 import type { ProviderStatus } from '@/modules/creative/readiness'
 import { Button, Field, Note, Panel, Section, fieldProps, inputClass, money } from '@/ui/primitives'
 import { Icon } from '@/ui/icon'
-import { CropStrip, PresetPreview } from './preview'
+import { BaseCropStrip, BasePreview } from './preview'
 import { requestPresetGeneration, type GenerateState } from './actions'
 
 /**
@@ -57,6 +50,40 @@ const CROPS = [
   { key: 'STORY_9_16', label: 'Historia 9:16', hint: 'Stories y Reels' },
 ] as const
 
+/** Debe coincidir con el tope que valida la acción en el servidor. */
+const MAX_INSTRUCTION = 1500
+
+/**
+ * Puntos de partida para el campo.
+ *
+ * No son plantillas: rellenan el textarea y a partir de ahí se edita. Están
+ * escritos como escribiría alguien que sabe pedirle cosas a un modelo de
+ * imagen —encuadre, luz, lente, fondo, y qué NO hacer—, porque el fallo típico
+ * de estos modelos es por omisión, no por exceso.
+ */
+const STARTERS = [
+  {
+    label: 'Estudio limpio',
+    text: 'Fotografía de producto en estudio sobre fondo liso color crema, sin objetos ni texturas que compitan. Luz difusa de tres puntos, sombra corta y suave debajo para que el producto se asiente. Lente equivalente a 85 mm, producto completo y centrado. Sin texto.',
+  },
+  {
+    label: 'En uso, escena real',
+    text: 'El producto en uso dentro de una casa mexicana normal y creíble, no una revista de decoración. Luz natural de ventana, profundidad de campo suave con el fondo desenfocado. La persona aparece parcialmente y el producto manda en el encuadre. Sin texto.',
+  },
+  {
+    label: 'Detalle macro',
+    text: 'Macro del detalle que justifica el precio: la costura, el material, el acabado. Lente macro, foco milimétrico sobre esa zona y el resto desenfocado. Luz lateral rasante para que se vea la textura. Sin texto.',
+  },
+  {
+    label: 'UGC casero',
+    text: 'Foto tomada con teléfono, como la mandaría un cliente contento: luz de casa, encuadre imperfecto pero el producto nítido y reconocible. Nada de estética de estudio ni de catálogo. Sin texto.',
+  },
+  {
+    label: 'Oferta con precio',
+    text: 'El producto recortado sobre fondo blanco puro de estudio con un halo de luz detrás que lo separe. Estética comercial limpia, sin estrellas ni explosiones ni gráficos de saldo. Incluye el precio en tipografía gruesa y muy legible en la parte inferior.',
+  },
+] as const
+
 export interface StudioProps {
   recentUploads: UploadedImage[]
   products: { id: string; name: string; imageUrl: string | null }[]
@@ -79,10 +106,8 @@ export function Studio({
   const [uploads, setUploads] = useState<UploadedImage[]>(recentUploads)
   const [selected, setSelected] = useState<UploadedImage | undefined>(recentUploads[0])
   const [secondary, setSecondary] = useState<UploadedImage | undefined>()
-  const [presetKey, setPresetKey] = useState('studio_clean')
-  const [paletteKey, setPaletteKey] = useState('neutral')
+  const [instruction, setInstruction] = useState('')
   const [productName, setProductName] = useState('')
-  const [texts, setTexts] = useState<Record<string, string>>({})
   const [formats, setFormats] = useState<string[]>([...CROPS.map((c) => c.key)])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -99,17 +124,9 @@ export function Studio({
     return providers.find((p) => p.ready && p.key !== 'mock')?.key ?? 'mock'
   })
 
-  const preset = useMemo(() => PRESETS.find((p) => p.key === presetKey) ?? PRESETS[0], [presetKey])
   const chosen = providers.find((p) => p.key === provider)
+  const tooLong = instruction.length > MAX_INSTRUCTION
   const willSimulate = !chosen?.ready || provider === 'mock'
-
-  const byCategory = useMemo(() => {
-    const groups = new Map<PresetCategory, CreativePreset[]>()
-    for (const p of PRESETS) {
-      groups.set(p.category, [...(groups.get(p.category) ?? []), p])
-    }
-    return [...groups.entries()]
-  }, [])
 
   async function upload(files: FileList | null) {
     if (!files?.length) return
@@ -137,11 +154,7 @@ export function Studio({
     }
   }
 
-  const missingRequired = preset.fields
-    .filter((f) => f.required && !texts[f.slot]?.trim())
-    .map((f) => f.label)
-
-  const canGenerate = Boolean(selected) && missingRequired.length === 0
+  const canGenerate = Boolean(selected) && instruction.trim().length > 0 && !tooLong
   const capReached = capCents > 0 && spentTodayCents >= capCents
 
   return (
@@ -217,12 +230,6 @@ export function Studio({
             </ul>
           )}
 
-          {preset.layout.secondary && uploads.length > 0 && (
-            <p className="mt-2.5 text-[11px] text-ink-3">
-              Este diseño usa dos imágenes. Doble clic en otra para ponerla como «antes».
-            </p>
-          )}
-
           {products.length > 0 && (
             <details className="mt-5">
               <summary className="cursor-pointer text-[12px] text-ink-3 transition-colors hover:text-ink-2">
@@ -260,78 +267,53 @@ export function Studio({
           )}
         </Section>
 
-        {/* Paso 2 — diseño: hoja de contactos, sin letra por tarjeta */}
-        <Section title="2 · El diseño" index={1}>
-          <div className="space-y-6">
-            {byCategory.map(([category, list]) => (
-              <div key={category}>
-                <div className="eyebrow mb-2.5">{CATEGORY_LABEL[category]}</div>
-                <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 xl:grid-cols-5">
-                  {list.map((item) => {
-                    const active = item.key === presetKey
-                    return (
-                      <li key={item.key}>
-                        <button
-                          type="button"
-                          onClick={() => setPresetKey(item.key)}
-                          aria-pressed={active}
-                          className="w-full text-left"
-                        >
-                          <div
-                            style={{ containerType: 'inline-size' }}
-                            className={`overflow-hidden rounded-xs ring-1 transition-all duration-[130ms] ${
-                              active ? 'ring-2 ring-ink' : 'ring-rule hover:ring-ink-3'
-                            }`}
-                          >
-                            <PresetPreview
-                              preset={item}
-                              imageUrl={selected?.url}
-                              secondaryUrl={secondary?.url}
-                              texts={{
-                                hook: 'Titular',
-                                support: 'Apoyo',
-                                price: '$599',
-                                badge: 'Sello',
-                              }}
-                              paletteKey={paletteKey}
-                            />
-                          </div>
-                          <span
-                            className={`mt-1.5 block truncate text-[12px] ${
-                              active ? 'font-medium text-ink' : 'text-ink-2'
-                            }`}
-                          >
-                            {item.label}
-                          </span>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            ))}
+        {/* Paso 2 — la instrucción */}
+        <Section
+          title="2 · Qué quieres que haga"
+          note="Escríbelo con tus palabras. El modelo parte de tu foto y sigue esta instrucción."
+          index={1}
+        >
+          <Field
+            id="st-instruction"
+            label="Tu instrucción"
+            help={`${instruction.length}/${MAX_INSTRUCTION} caracteres · sé concreto con el fondo, la luz y el encuadre`}
+            error={tooLong ? 'Recórtala: pasado este largo los modelos ignoran el final.' : undefined}
+          >
+            <textarea
+              {...fieldProps('st-instruction', { help: true, error: tooLong || undefined })}
+              rows={6}
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              className={`${inputClass} resize-y font-sans leading-relaxed`}
+              placeholder="Ponlo sobre una mesa de mármol blanco con una planta desenfocada detrás, luz de mañana entrando por la izquierda y sombra suave debajo. Sin texto."
+            />
+          </Field>
+
+          {/* Puntos de partida, no un catálogo: rellenan el campo y de ahí lo
+              editas. Los diez diseños cerrados obligaban a aproximarse a la
+              idea en vez de decirla. */}
+          <div className="mt-4">
+            <div className="eyebrow mb-2">Para empezar</div>
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">
+              {STARTERS.map((starter) => (
+                <li key={starter.label}>
+                  <button
+                    type="button"
+                    onClick={() => setInstruction(starter.text)}
+                    className="text-[12px] text-ink-2 underline decoration-rule underline-offset-4 transition-colors hover:text-ink"
+                  >
+                    {starter.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
 
-          {/* La letra del diseño elegido, una sola vez. Repetida en las diez
-              tarjetas dejaba de leerse. */}
-          <div className="mt-6 border-l-2 border-l-rule pl-4">
-            <h3 className="text-[13px] font-medium text-ink">{preset.label}</h3>
-            <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-ink-2">
-              {preset.description}
-            </p>
-            <p className="mt-1.5 max-w-xl text-[12px] leading-relaxed text-caution">
-              {preset.avoidWhen}
-            </p>
-          </div>
-        </Section>
-
-        {/* Paso 3 — textos y fondo */}
-        <Section title="3 · Textos y fondo" index={2}>
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="mt-6 max-w-xl">
             <Field
               id="st-product"
               label="Qué es el producto"
-              help="Ayuda al modelo a entender qué está viendo."
+              help="Opcional. Ayuda al modelo cuando la foto sola es ambigua."
             >
               <input
                 {...fieldProps('st-product', { help: true })}
@@ -341,40 +323,19 @@ export function Studio({
                 placeholder="Corrector de postura ajustable"
               />
             </Field>
-
-            {preset.fields.map((field) => (
-              <Field key={field.slot} id={`st-${field.slot}`} label={field.label}>
-                <input
-                  {...fieldProps(`st-${field.slot}`, {})}
-                  className={inputClass}
-                  value={texts[field.slot] ?? ''}
-                  onChange={(e) => setTexts((prev) => ({ ...prev, [field.slot]: e.target.value }))}
-                  placeholder={field.placeholder}
-                />
-              </Field>
-            ))}
           </div>
 
-          <div className="mt-6">
-            <div className="eyebrow mb-2.5">Paleta de fondo</div>
-            <ul className="flex flex-wrap gap-2">
-              {PALETTES.map((palette) => (
-                <li key={palette.key}>
-                  <button
-                    type="button"
-                    onClick={() => setPaletteKey(palette.key)}
-                    aria-pressed={palette.key === paletteKey}
-                    title={palette.label}
-                    className={`size-8 rounded-sm ring-1 transition-all duration-[130ms] ${
-                      palette.key === paletteKey ? 'ring-2 ring-ink' : 'ring-rule hover:ring-ink-3'
-                    }`}
-                    style={{ background: palette.css }}
-                  >
-                    <span className="sr-only">{palette.label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <div className="mt-6 border-l-2 border-l-rule pl-4">
+            <p className="max-w-xl text-[12px] leading-relaxed text-ink-2">
+              No hace falta que pidas lo básico: a tu instrucción se le añaden siempre las reglas
+              que hacen que la imagen sirva para vender — no alterar el producto, quitar el fondo
+              original recortando por su silueta, limpiar sin rediseñar, y dejar margen para que
+              los recortes no corten nada.
+            </p>
+            <p className="mt-1.5 max-w-xl text-[12px] leading-relaxed text-caution">
+              También se quitan solas las promesas que hacen que Meta rechace el anuncio («cura»,
+              «resultados garantizados»). Si pasa, te lo dice al terminar.
+            </p>
           </div>
         </Section>
       </div>
@@ -387,23 +348,19 @@ export function Studio({
       <div className="lg:sticky lg:top-8 lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto">
         <Panel index={3}>
           <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2 className="eyebrow">Vista previa aproximada</h2>
-            <span className="text-[11px] text-ink-3">{preset.label}</span>
+            <h2 className="eyebrow">Tu imagen de partida</h2>
+            <span className="text-[11px] text-ink-3">{selected?.filename ?? 'sin elegir'}</span>
           </div>
 
-          <div style={{ containerType: 'inline-size' }}>
-            <PresetPreview
-              preset={preset}
-              imageUrl={selected?.url}
-              secondaryUrl={secondary?.url}
-              texts={texts}
-              paletteKey={paletteKey}
-            />
-          </div>
+          <BasePreview imageUrl={selected?.url} />
 
+          {/* Se enseña la foto tal cual y no una maqueta: sin diseño cerrado no
+              hay geometría que anticipar, y fingir una vista previa del
+              resultado sería inventar lo que va a devolver el modelo. */}
           <p className="mt-3 text-[11px] leading-relaxed text-ink-3">
-            Es una maqueta del encuadre, no el resultado: el modelo reinterpreta la escena entera.
-            Lo fiel es dónde queda el producto, dónde el texto y qué se sale al recortar.
+            Es tu foto, no el resultado: el modelo va a reinterpretar la escena entera siguiendo tu
+            instrucción. Lo que sí puedes comprobar aquí es que el producto esté centrado antes de
+            gastar.
           </p>
 
           <div className="mt-5 border-t border-rule-soft pt-4">
@@ -439,14 +396,8 @@ export function Studio({
               La maestra se guarda siempre.
             </p>
 
-            <div className="eyebrow mb-2.5 mt-5">Cómo se verá recortado</div>
-            <CropStrip
-              preset={preset}
-              imageUrl={selected?.url}
-              secondaryUrl={secondary?.url}
-              texts={texts}
-              paletteKey={paletteKey}
-            />
+            <div className="eyebrow mb-2.5 mt-5">Qué se sale en cada recorte</div>
+            <BaseCropStrip imageUrl={selected?.url} />
           </div>
 
           <div className="mt-5 space-y-3 border-t border-rule-soft pt-4">
@@ -477,8 +428,8 @@ export function Studio({
               </p>
             )}
 
-            {missingRequired.length > 0 && (
-              <Note tone="caution">Este diseño necesita: {missingRequired.join(', ')}.</Note>
+            {!instruction.trim() && (
+              <Note tone="caution">Escribe qué quieres que haga el modelo con tu imagen.</Note>
             )}
 
             {!selected && <Note tone="caution">Sube o elige una imagen para empezar.</Note>}
@@ -507,15 +458,10 @@ export function Studio({
                       productId: selected?.id.startsWith('product:')
                         ? selected.id.slice('product:'.length)
                         : undefined,
-                      presetKey,
-                      paletteKey,
+                      instruction,
                       provider,
                       productName,
                       formats,
-                      hook: texts.hook,
-                      support: texts.support,
-                      price: texts.price,
-                      badge: texts.badge,
                     }),
                   )
                 })
