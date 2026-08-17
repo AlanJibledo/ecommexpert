@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildImagePrompt, sanitizeClaims } from '@/modules/creative/domain/prompt'
 import { PRESETS } from '@/modules/creative/domain/presets'
 import { imageProvider } from '@/modules/creative/providers'
 import { detectPaymentMode } from '@/modules/funnelish/module'
-import { extractPurchases, extractPurchaseValueCents } from '@/modules/meta-ads/client'
+import { MetaClient, extractPurchases, extractPurchaseValueCents } from '@/modules/meta-ads/client'
 import { normalizeProduct } from '@/modules/dropi/client'
 import { normalizeName, scoreProduct } from '@/modules/research/domain/scoring'
 import { formatMetric } from '@/modules/research/domain/catalog'
@@ -413,5 +413,62 @@ describe('creative · nunca sustituir el modelo en silencio', () => {
   it('un proveedor inventado no cae al simulado', () => {
     process.env.AI_PROVIDER_MODE = 'live'
     expect(() => imageProvider('inventado')).toThrow(/desconocido/)
+  })
+})
+
+describe('meta · la jerarquía se lee de la Graph API', () => {
+  const client = new MetaClient({ accessToken: 'x' })
+
+  // Se sustituye `fetch` para no llamar a Meta: lo que se prueba es que el
+  // cliente agote la paginación y normalice, no la red.
+  const respond = (pages: Record<string, unknown>[]) => {
+    let i = 0
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => pages[Math.min(i++, pages.length - 1)],
+    })) as unknown as typeof fetch
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('sigue el cursor hasta agotar las páginas', async () => {
+    // Una cuenta con muchas campañas devuelve la primera página y un cursor.
+    // Quedarse ahí pierde campañas en silencio: sin error y sin aviso.
+    respond([
+      { data: [{ id: '1', name: 'Uno' }], paging: { cursors: { after: 'A' }, next: 'url' } },
+      { data: [{ id: '2', name: 'Dos' }], paging: { cursors: { after: 'B' } } },
+    ])
+    const campaigns = await client.campaigns('act_1')
+    expect(campaigns.map((c) => c.externalId)).toEqual(['1', '2'])
+  })
+
+  it('no confunde el cursor de la última página con otra más', async () => {
+    // `after` viene SIEMPRE, también en la última página. Sólo `next` dice que
+    // hay siguiente; mirar `after` daría un bucle infinito.
+    respond([{ data: [{ id: '1', name: 'Uno' }], paging: { cursors: { after: 'A' } } }])
+    expect(await client.campaigns('act_1')).toHaveLength(1)
+  })
+
+  it('descarta conjuntos y anuncios huérfanos en vez de inventarles padre', async () => {
+    respond([{ data: [{ id: 's1', name: 'Sin campaña' }] }])
+    expect(await client.adSets('act_1')).toEqual([])
+
+    respond([{ data: [{ id: 'a1', name: 'Sin conjunto' }] }])
+    expect(await client.ads('act_1')).toEqual([])
+  })
+
+  it('el presupuesto diario ya viene en centavos y no se vuelve a multiplicar', async () => {
+    respond([
+      { data: [{ id: 's1', name: 'Conjunto', campaign_id: 'c1', daily_budget: '15000' }] },
+    ])
+    const [adSet] = await client.adSets('act_1')
+    expect(adSet.dailyBudgetCents).toBe(15_000)
+  })
+
+  it('un nombre ausente cae al id en vez de quedar vacío', async () => {
+    respond([{ data: [{ id: '120250784695300481' }] }])
+    expect((await client.campaigns('act_1'))[0].name).toBe('120250784695300481')
   })
 })

@@ -54,11 +54,24 @@ export default async function MetaPage() {
       />
 
       {campaigns.length === 0 ? (
-        <Empty title="Todavía no hay métricas de Meta">
-          Carga el token con permiso <code className="font-mono">ads_read</code> en Configuración y
-          sincroniza. Los insights se guardan por día, así que después puedes reconstruir cualquier
-          rango sin volver a pedirle nada a Meta.
-        </Empty>
+        /* Dos vacíos distintos que antes decían lo mismo. Culpar al token
+           cuando el token es válido y la sincronización ya corrió manda a
+           revisar Configuración durante media hora para nada. `lastSyncedAt`
+           es justo lo que los separa. */
+        lastSyncedAt ? (
+          <Empty title="La sincronización corrió, pero no trajo campañas">
+            La última fue el {lastSyncedAt.toLocaleString('es-MX')}. Tu token funciona: si no
+            aparece nada, es que esa cuenta publicitaria no tiene campañas con actividad en los
+            últimos 30 días, o que el token ve una cuenta distinta a la que estás mirando en el
+            Administrador de Anuncios.
+          </Empty>
+        ) : (
+          <Empty title="Todavía no has sincronizado Meta">
+            Carga el token con permiso <code className="font-mono">ads_read</code> en Configuración
+            y pulsa «Sincronizar Meta». Los insights se guardan por día, así que después puedes
+            reconstruir cualquier rango sin volver a pedirle nada a Meta.
+          </Empty>
+        )
       ) : (
         <>
           {seesSpend && (

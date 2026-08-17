@@ -24,10 +24,117 @@ function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10)
 }
 
+/**
+ * Trae la jerarquía —campañas, conjuntos, anuncios— y la guarda.
+ *
+ * Existe porque el job sólo guardaba insights, y los insights vienen
+ * identificados por id, sin nombre. Eso rompía DOS cosas de formas distintas:
+ *
+ *   · La pantalla de Campañas recorre `Campaign` y le cuelga las métricas
+ *     encima, así que salía vacía aunque hubiera 18 filas de insights guardadas
+ *     y la sincronización dijera que fue bien.
+ *
+ *   · Peor: `recomputeDay` mapea la UTM de cada orden —que trae el id del
+ *     ANUNCIO— hasta su campaña pasando por `Ad` y `AdSet`. Con esas tablas
+ *     vacías ninguna orden se atribuía nunca, y Rentabilidad mostraba cada
+ *     campaña como si hubiera quemado presupuesto sin vender nada. Números
+ *     plausibles y falsos, que es peor que una pantalla vacía.
+ *
+ * El orden importa: cada nivel necesita el `id` interno del padre como clave
+ * foránea, así que se guarda de arriba hacia abajo y se va construyendo el mapa
+ * de id externo a id interno.
+ */
+async function syncHierarchy(
+  client: MetaClient,
+  orgId: string,
+  adAccountExternalId: string,
+  adAccountId: string,
+): Promise<{ campaigns: number; adSets: number; ads: number }> {
+  const campaignIdByExternalId = new Map<string, string>()
+  let campaigns = 0
+
+  for (const campaign of await client.campaigns(adAccountExternalId)) {
+    const saved = await db.campaign.upsert({
+      where: { orgId_externalId: { orgId, externalId: campaign.externalId } },
+      create: {
+        orgId,
+        adAccountId,
+        externalId: campaign.externalId,
+        name: campaign.name,
+        objective: campaign.objective,
+        status: campaign.status,
+      },
+      update: {
+        adAccountId,
+        name: campaign.name,
+        objective: campaign.objective,
+        status: campaign.status,
+      },
+    })
+    campaignIdByExternalId.set(campaign.externalId, saved.id)
+    campaigns++
+  }
+
+  const adSetIdByExternalId = new Map<string, string>()
+  let adSets = 0
+
+  for (const adSet of await client.adSets(adAccountExternalId)) {
+    // Un conjunto cuya campaña no vino en esta página se salta en vez de
+    // inventarle un padre: la clave foránea es obligatoria y adivinarla
+    // colgaría métricas de la campaña equivocada.
+    const campaignId = campaignIdByExternalId.get(adSet.campaignExternalId)
+    if (!campaignId) continue
+
+    const saved = await db.adSet.upsert({
+      where: { orgId_externalId: { orgId, externalId: adSet.externalId } },
+      create: {
+        orgId,
+        campaignId,
+        externalId: adSet.externalId,
+        name: adSet.name,
+        status: adSet.status,
+        dailyBudgetCents: adSet.dailyBudgetCents,
+      },
+      update: {
+        campaignId,
+        name: adSet.name,
+        status: adSet.status,
+        dailyBudgetCents: adSet.dailyBudgetCents,
+      },
+    })
+    adSetIdByExternalId.set(adSet.externalId, saved.id)
+    adSets++
+  }
+
+  let ads = 0
+  for (const ad of await client.ads(adAccountExternalId)) {
+    const adSetId = adSetIdByExternalId.get(ad.adSetExternalId)
+    if (!adSetId) continue
+
+    await db.ad.upsert({
+      where: { orgId_externalId: { orgId, externalId: ad.externalId } },
+      create: {
+        orgId,
+        adSetId,
+        externalId: ad.externalId,
+        name: ad.name,
+        status: ad.status,
+      },
+      // `assetId` NO se toca: lo pone el Estudio Creativo cuando el anuncio
+      // salió de una generación nuestra, y una sincronización no debe borrar
+      // ese vínculo.
+      update: { adSetId, name: ad.name, status: ad.status },
+    })
+    ads++
+  }
+
+  return { campaigns, adSets, ads }
+}
+
 export async function syncInsightsJob(
   payload: unknown,
   ctx: JobContext,
-): Promise<{ rows: number; accounts: number }> {
+): Promise<{ rows: number; accounts: number; campaigns: number; adSets: number; ads: number }> {
   const input = (payload ?? {}) as { orgId?: string; days?: number }
   const orgId = ctx.orgId ?? input.orgId
   if (!orgId) throw new Error('meta.sync.insights necesita orgId')
@@ -43,13 +150,22 @@ export async function syncInsightsJob(
 
   const accounts = await client.adAccounts()
   let rows = 0
+  const totals = { campaigns: 0, adSets: 0, ads: 0 }
 
   for (const account of accounts) {
-    await db.adAccount.upsert({
+    const savedAccount = await db.adAccount.upsert({
       where: { orgId_externalId: { orgId, externalId: account.externalId } },
       create: { orgId, ...account },
       update: { name: account.name, currency: account.currency, timezone: account.timezone },
     })
+
+    // La jerarquía ANTES que los insights: las métricas se cuelgan de estas
+    // filas, y guardarlas primero deja la pantalla coherente aunque el job
+    // muera a mitad de los insights.
+    const counts = await syncHierarchy(client, orgId, account.externalId, savedAccount.id)
+    totals.campaigns += counts.campaigns
+    totals.adSets += counts.adSets
+    totals.ads += counts.ads
 
     for (const level of ['campaign', 'adset', 'ad'] as const) {
       const insights = await client.insights({
@@ -95,7 +211,7 @@ export async function syncInsightsJob(
     }
   }
 
-  return { rows, accounts: accounts.length }
+  return { rows, accounts: accounts.length, ...totals }
 }
 
 export const metaAdsModule: ModuleManifest = {

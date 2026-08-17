@@ -127,6 +127,118 @@ export class MetaClient {
   }
 
   /**
+   * Recorre una colección paginada de la Graph API hasta agotarla.
+   *
+   * Meta pagina TODO. Una cuenta con 300 anuncios devuelve la primera página y
+   * un cursor; quedarse con esa página es cómo se pierden anuncios en silencio
+   * —sin error, sin aviso, sólo filas que no aparecen.
+   */
+  private async *paginate<T>(
+    path: string,
+    params: Record<string, string>,
+  ): AsyncGenerator<T, void, void> {
+    let after: string | undefined
+    do {
+      const body = await this.get<{
+        data?: T[]
+        paging?: { cursors?: { after?: string }; next?: string }
+      }>(path, { limit: '500', ...params, ...(after ? { after } : {}) })
+
+      for (const row of body.data ?? []) yield row
+
+      // El cursor sólo sirve si Meta dice que hay siguiente página: `after`
+      // viene siempre, incluso en la última.
+      after = body.paging?.next ? body.paging.cursors?.after : undefined
+    } while (after)
+  }
+
+  /**
+   * Campañas de una cuenta.
+   *
+   * Los insights vienen identificados sólo por `campaign_id`, así que sin esta
+   * llamada no hay nombre que mostrar ni fila sobre la que colgar las métricas.
+   */
+  async campaigns(adAccountId: string): Promise<
+    { externalId: string; name: string; objective: string | null; status: string | null }[]
+  > {
+    const rows = []
+    for await (const row of this.paginate<{
+      id: string
+      name?: string
+      objective?: string
+      status?: string
+    }>(`${adAccountId}/campaigns`, { fields: 'name,objective,status' })) {
+      rows.push({
+        externalId: row.id,
+        name: row.name ?? row.id,
+        objective: row.objective ?? null,
+        status: row.status ?? null,
+      })
+    }
+    return rows
+  }
+
+  /** Conjuntos de anuncios, con la campaña a la que cuelgan. */
+  async adSets(adAccountId: string): Promise<
+    {
+      externalId: string
+      campaignExternalId: string
+      name: string
+      status: string | null
+      dailyBudgetCents: number | null
+    }[]
+  > {
+    const rows = []
+    for await (const row of this.paginate<{
+      id: string
+      name?: string
+      status?: string
+      campaign_id?: string
+      daily_budget?: string
+    }>(`${adAccountId}/adsets`, { fields: 'name,status,campaign_id,daily_budget' })) {
+      if (!row.campaign_id) continue // huérfano: sin campaña no hay dónde colgarlo
+      rows.push({
+        externalId: row.id,
+        campaignExternalId: row.campaign_id,
+        name: row.name ?? row.id,
+        status: row.status ?? null,
+        // `daily_budget` ya viene en la unidad mínima de la moneda, no en
+        // unidades: convertirlo con `money()` lo multiplicaría por cien.
+        dailyBudgetCents: row.daily_budget ? count(row.daily_budget) : null,
+      })
+    }
+    return rows
+  }
+
+  /**
+   * Anuncios, con el conjunto al que cuelgan.
+   *
+   * Es la tabla que cierra la atribución: la orden trae el id del anuncio en su
+   * UTM, y de ahí se sube a conjunto y a campaña. Sin ella, ninguna venta se
+   * puede asignar a la campaña que la produjo.
+   */
+  async ads(adAccountId: string): Promise<
+    { externalId: string; adSetExternalId: string; name: string; status: string | null }[]
+  > {
+    const rows = []
+    for await (const row of this.paginate<{
+      id: string
+      name?: string
+      status?: string
+      adset_id?: string
+    }>(`${adAccountId}/ads`, { fields: 'name,status,adset_id' })) {
+      if (!row.adset_id) continue
+      rows.push({
+        externalId: row.id,
+        adSetExternalId: row.adset_id,
+        name: row.name ?? row.id,
+        status: row.status ?? null,
+      })
+    }
+    return rows
+  }
+
+  /**
    * Insights diarios. `time_increment=1` obliga a Meta a devolver una fila por
    * día en vez de un agregado: es lo que permite reconstruir cualquier rango
    * después sin volver a pedir nada.
