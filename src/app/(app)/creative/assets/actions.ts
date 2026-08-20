@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { db } from '@/core/db'
+import { enqueue } from '@/core/jobs/queue'
 import { getStorage } from '@/core/ports/local-storage'
 import { requirePermission } from '@/lib/session'
 
@@ -99,4 +100,65 @@ export async function deleteGeneration(generationId: string): Promise<AssetState
   revalidatePath('/creative/assets')
   revalidatePath('/creative')
   return { ok: 'Generación borrada con todas sus piezas.' }
+}
+
+/**
+ * Anima una pieza ya generada con Seedance.
+ *
+ * El video se hace SIEMPRE a partir de una imagen que ya existe, nunca desde
+ * cero: Seedance es image-to-video, y partir de un creativo aprobado es lo que
+ * garantiza que el producto del video sea el mismo que el de la foto. Generar
+ * video desde texto daría un producto inventado.
+ *
+ * El proveedor y el job ya existían desde el principio; lo que no existía era
+ * ninguna forma de dispararlos desde la interfaz.
+ */
+export async function animateAsset(assetId: string, instruction?: string): Promise<AssetState> {
+  const session = await requirePermission('creative.generate')
+
+  const asset = await db.asset.findFirst({
+    where: { id: assetId, orgId: session.org.id, kind: 'IMAGE' },
+    select: { id: true, generation: { select: { productId: true, briefId: true, params: true } } },
+  })
+  if (!asset) return { error: 'Esa imagen no existe o no es tuya.' }
+
+  const duration = await db.orgSetting.findUnique({
+    where: { orgId_key: { orgId: session.org.id, key: 'creative.videoDurationSeconds' } },
+  })
+  const providerSetting = await db.orgSetting.findUnique({
+    where: { orgId_key: { orgId: session.org.id, key: 'creative.defaultVideoProvider' } },
+  })
+
+  const previous = (asset.generation?.params ?? {}) as { instruction?: string; productName?: string }
+
+  const generation = await db.generation.create({
+    data: {
+      orgId: session.org.id,
+      briefId: asset.generation?.briefId ?? null,
+      productId: asset.generation?.productId ?? null,
+      kind: 'VIDEO',
+      provider: typeof providerSetting?.value === 'string' ? providerSetting.value : 'seedance',
+      model: 'pendiente',
+      params: {
+        sourceAssetId: asset.id,
+        durationSeconds: typeof duration?.value === 'number' ? duration.value : 5,
+        // Si no se dice otra cosa, se hereda la instrucción de la imagen: el
+        // video debe contar lo mismo que ya contaba el creativo.
+        instruction: instruction?.trim() || previous.instruction,
+        productName: previous.productName,
+      },
+      createdBy: session.user.id,
+    },
+  })
+
+  await enqueue({
+    type: 'creative.generate.video.start',
+    orgId: session.org.id,
+    payload: { generationId: generation.id },
+    maxAttempts: 3,
+  })
+
+  revalidatePath('/creative')
+  revalidatePath('/creative/assets')
+  return { ok: 'Video encolado. Tarda unos minutos; aparece solo en la biblioteca al terminar.' }
 }

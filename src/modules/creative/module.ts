@@ -81,8 +81,9 @@ export const creativeModule: ModuleManifest = {
     },
     {
       key: 'gemini',
-      label: 'Google Gemini (Nano Banana)',
-      description: 'Alternativa de imagen. Suele conservar mejor el producto entre variantes.',
+      label: 'Google Gemini · Nano Banana Pro',
+      description:
+        'Conserva bien el producto entre variantes y —en el nivel Pro— escribe texto sin faltas dentro de la imagen, que es lo que decide si un creativo con precio sirve o se tira.',
       docsUrl: 'https://aistudio.google.com/apikey',
       required: false,
       fields: [
@@ -97,8 +98,8 @@ export const creativeModule: ModuleManifest = {
           name: 'imageModel',
           label: 'Modelo de imagen',
           type: 'text',
-          placeholder: 'gemini-2.5-flash-image',
-          help: 'Verifica el id vigente en ai.google.dev; Google lo cambia seguido.',
+          placeholder: 'gemini-3-pro-image',
+          help: 'Déjalo vacío para usar gemini-3-pro-image, el que escribe texto sin faltas. Los niveles flash cuestan menos pero inventan letras: sólo valen para piezas sin texto.',
           schema: z.string().optional().default('') as unknown as z.ZodType<string>,
         },
       ],

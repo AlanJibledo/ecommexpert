@@ -231,6 +231,24 @@ export function buildPresetPrompt(input: PresetPromptInput): {
  */
 export const MAX_INSTRUCTION = 5000
 
+/**
+ * Exigencia de ortografía dentro de la imagen.
+ *
+ * Los modelos de imagen alucinan letras: escriben «ENVIÓ GRATIS» por «ENVÍO
+ * GRATIS», parten palabras o inventan caracteres. En un creativo con precio y
+ * titular eso no es un defecto estético, es una pieza que no se puede publicar.
+ *
+ * Decirlo explícitamente ayuda —los modelos tratan el texto como parte del
+ * encargo y no como decoración— pero no sustituye al modelo correcto: el nivel
+ * Pro de Gemini se diseñó para esto y los niveles flash siguen fallando por
+ * mucho que se les pida.
+ */
+const TEXT_FIDELITY = (language: string) =>
+  `Si la imagen lleva texto, escríbelo en ${language} EXACTAMENTE como se indica, ` +
+  `con la ortografía y los acentos correctos. Cada palabra debe ser una palabra real y ` +
+  `estar completa: nada de letras inventadas, sílabas partidas, caracteres deformes ni ` +
+  `texto de relleno. Poco texto y muy legible; si no cabe bien, pon menos, nunca peor escrito.`
+
 export interface FreePromptInput {
   /** Lo que escribió la persona. Es el cuerpo del encargo. */
   instruction: string
@@ -291,7 +309,7 @@ export function buildFreePrompt(input: FreePromptInput): {
       guardrails(context),
       input.productDescription ? `Contexto del producto: ${input.productDescription}.` : '',
       `Encargo: ${instruction || `fotografía de producto limpia y comercial de ${input.productName}`}`,
-      `Cualquier texto que aparezca en la imagen debe ir en ${input.language}, corto y perfectamente legible.`,
+      TEXT_FIDELITY(input.language),
       COMPOSITION_GUARD,
     ]
       .filter(Boolean)

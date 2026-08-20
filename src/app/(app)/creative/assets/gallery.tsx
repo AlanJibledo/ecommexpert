@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { Button, Note, Tag, stagger } from '@/ui/primitives'
 import { Icon } from '@/ui/icon'
-import { deleteAssets, type AssetState } from './actions'
+import { animateAsset, deleteAssets, type AssetState } from './actions'
 
 /**
  * Rejilla de la biblioteca.
@@ -28,6 +28,8 @@ export interface GalleryAsset {
   angle: string | null
   /** Modelo que la produjo de verdad. `mock-*` significa que no la hizo ningún modelo. */
   model: string | null
+  /** IMAGE o VIDEO. Sólo una imagen se puede animar. */
+  kind: string
   createdAt: string
 }
 
@@ -240,6 +242,7 @@ function Lightbox({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {canDelete && asset.kind === 'IMAGE' && <AnimateButton assetId={asset.id} />}
             <Button type="button" onClick={() => downloadAsset(asset)}>
               <Icon name="DownloadSimple" className="size-3.5" />
               Descargar
@@ -282,5 +285,33 @@ function Lightbox({
         )}
       </div>
     </dialog>
+  )
+}
+
+/**
+ * Convierte un creativo aprobado en video.
+ *
+ * Vive en el visor y no en la rejilla a propósito: animar cuesta dinero y tarda
+ * minutos, así que se pide después de haber mirado la pieza en grande y
+ * decidido que esa es la buena, no de pasada sobre una miniatura.
+ */
+function AnimateButton({ assetId }: { assetId: string }) {
+  const [pending, start] = useTransition()
+  const [state, setState] = useState<AssetState | null>(null)
+
+  if (state?.ok) return <span className="text-[12px] text-positive">{state.ok}</span>
+
+  return (
+    <div className="flex items-center gap-2">
+      {state?.error && <span className="text-[12px] text-negative">{state.error}</span>}
+      <Button
+        type="button"
+        disabled={pending}
+        onClick={() => start(async () => setState(await animateAsset(assetId)))}
+      >
+        <Icon name="FilmSlate" className="size-3.5" />
+        {pending ? 'Encolando…' : 'Animar'}
+      </Button>
+    </div>
   )
 }

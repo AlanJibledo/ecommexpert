@@ -9,13 +9,42 @@ import { ProviderError, type ImageProvider, type ImageRequest, type ImageResult 
  * catálogo de dropshipping (mismo producto, diez escenarios distintos) eso vale
  * más que la calidad artística bruta.
  *
+ * ── Por qué el nivel Pro es el que va por defecto ───────────────────────────
+ *
+ * El defecto era `gemini-2.5-flash-image`, el «Nano Banana» barato. Renderiza
+ * escenas bien y **escribe mal**: en un anuncio con titular y precio salían
+ * faltas de ortografía y letras inventadas, que es exactamente lo que no puedes
+ * publicar. El nivel Pro se diseñó para eso —texto legible y bien escrito
+ * dentro de la imagen— y en un creativo con precio esa diferencia decide si la
+ * pieza sirve o se tira.
+ *
+ * Cuesta bastante más por imagen. Es la compra correcta: una imagen tirada por
+ * una falta de ortografía cuesta el 100% de lo que costó, más el tiempo de
+ * volver a intentarlo.
+ *
  * ⚠️ El id del modelo y el precio se configuran por organización porque Google
  * los cambia seguido. Verifica ambos en ai.google.dev antes de usar modo real.
  */
 
 const API = 'https://generativelanguage.googleapis.com/v1beta'
-const DEFAULT_MODEL = 'gemini-2.5-flash-image'
-const DEFAULT_COST_CENTS = 4
+const DEFAULT_MODEL = 'gemini-3-pro-image'
+
+/**
+ * Estimación por imagen, en centavos de USD, para el tope de gasto.
+ *
+ * ⚠️ NO es una factura: Google cambia precios. Es deliberadamente generosa —
+ * subestimar aquí hace que el tope proteja menos de lo que promete. El valor
+ * exacto se puede fijar por organización con `costPerImageCents`.
+ */
+const COST_CENTS_BY_MODEL: Record<string, number> = {
+  'gemini-3-pro-image': 24,
+  'gemini-3-pro-image-preview': 24,
+  'gemini-3.1-flash-image': 8,
+  'gemini-3.1-flash-image-preview': 8,
+  'gemini-3.1-flash-lite-image': 4,
+  'gemini-2.5-flash-image': 4,
+}
+const DEFAULT_COST_CENTS = 24
 
 interface GeminiPart {
   text?: string
@@ -25,7 +54,7 @@ interface GeminiPart {
 
 export const geminiImageProvider: ImageProvider = {
   key: 'gemini',
-  label: 'Google Gemini (Nano Banana)',
+  label: 'Google Gemini · Nano Banana Pro',
   nativeSizes: [
     { width: 1024, height: 1024 },
     { width: 1024, height: 1536 },
@@ -85,7 +114,7 @@ export const geminiImageProvider: ImageProvider = {
       data: Buffer.from(image.data, 'base64'),
       mimeType: image.mimeType || 'image/png',
       model,
-      costCents: Number(creds.costPerImageCents ?? DEFAULT_COST_CENTS),
+      costCents: Number(creds.costPerImageCents ?? COST_CENTS_BY_MODEL[model] ?? DEFAULT_COST_CENTS),
       latencyMs: Date.now() - started,
     }
   },

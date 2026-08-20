@@ -70,6 +70,7 @@ export default async function AssetsPage({
     productName: asset.generation?.product?.name ?? asset.generation?.upload?.filename ?? null,
     angle: asset.generation?.brief?.angle ?? null,
     model: asset.generation?.model ?? null,
+    kind: asset.kind,
     createdAt: asset.createdAt.toISOString(),
   }))
 

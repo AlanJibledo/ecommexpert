@@ -521,3 +521,21 @@ describe('creative · instrucción libre', () => {
     expect(warnings.join(' ')).toMatch(/quedó vacía/)
   })
 })
+
+describe('creative · el texto dentro de la imagen se exige bien escrito', () => {
+  it('pide ortografía y acentos correctos, y menos texto antes que peor texto', () => {
+    // Los modelos de imagen alucinan letras: «ENVIÓ GRATIS» por «ENVÍO GRATIS».
+    // En un creativo con precio eso no es un defecto estético, es una pieza que
+    // no se puede publicar.
+    const { prompt } = buildFreePrompt({
+      instruction: 'Añade el titular ENVÍO GRATIS y el precio $599',
+      productName: 'Cepillo',
+      country: 'MX',
+      language: 'es-MX',
+      hasReference: true,
+    })
+    expect(prompt).toMatch(/ortografía y los acentos correctos/)
+    expect(prompt).toMatch(/nada de letras inventadas/)
+    expect(prompt).toMatch(/pon menos, nunca peor escrito/)
+  })
+})
