@@ -16,7 +16,8 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "ci": "npm run typecheck && npm run lint && npm run validate:boundaries && npm run test",
-    "user:create": "tsx scripts/create-user.ts"
+    "user:create": "tsx scripts/create-user.ts",
+    "db:sync": "prisma migrate deploy && prisma generate && echo \"\\n\u26a0\ufe0f  Reinicia el servidor de dev Y el worker: ambos cachean el cliente de Prisma con el que arrancaron.\""
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",

@@ -8,6 +8,7 @@ import { normalizeProduct } from '@/modules/dropi/client'
 import { normalizeName, scoreProduct } from '@/modules/research/domain/scoring'
 import { formatMetric } from '@/modules/research/domain/catalog'
 import { missingMetrics, verdictFor } from '@/modules/research/domain/verdict'
+import { buildStudyPrompt, parseStudy } from '@/modules/research/domain/study'
 import { cronMatches } from '../worker/cron'
 
 describe('prompt · claims prohibidos por Meta', () => {
@@ -537,5 +538,61 @@ describe('creative · el texto dentro de la imagen se exige bien escrito', () =>
     expect(prompt).toMatch(/ortografía y los acentos correctos/)
     expect(prompt).toMatch(/nada de letras inventadas/)
     expect(prompt).toMatch(/pon menos, nunca peor escrito/)
+  })
+})
+
+describe('research · estudio de producto', () => {
+  const base = { nombre: 'Faja moldeadora', pais: 'México', tieneFoto: false }
+
+  it('pide escepticismo, no entusiasmo', () => {
+    // «Analiza este producto» a secas produce entusiasmo genérico. Lo útil es
+    // lo que va a salir mal.
+    const prompt = buildStudyPrompt(base)
+    expect(prompt).toMatch(/con escepticismo/)
+    expect(prompt).toMatch(/NO es animar/)
+    expect(prompt).toMatch(/veredicto por defecto ante la duda es CON_CUIDADO/)
+  })
+
+  it('nombra las categorías que Meta castiga', () => {
+    const prompt = buildStudyPrompt(base)
+    expect(prompt).toMatch(/estética corporal/)
+    expect(prompt).toMatch(/contra entrega/)
+  })
+
+  it('ancla el precio en tu costo real cuando se conoce', () => {
+    expect(buildStudyPrompt({ ...base, costoCents: 12_500 })).toMatch(/125\.00 MXN/)
+    expect(buildStudyPrompt(base)).toMatch(/No se conoce el costo/)
+  })
+
+  it('rechaza una respuesta sin veredicto válido en vez de mostrar basura', () => {
+    expect(parseStudy({ resumen: 'algo', veredicto: 'GENIAL' })).toBeNull()
+    expect(parseStudy({ veredicto: 'BUENO' })).toBeNull()
+    expect(parseStudy(null)).toBeNull()
+    expect(parseStudy('texto')).toBeNull()
+  })
+
+  it('sanea un rango de precio invertido o negativo', () => {
+    // Un máximo menor que el mínimo es un modelo confundido, no un precio: se
+    // muestra vacío antes que al revés.
+    const study = parseStudy({
+      resumen: 'x',
+      veredicto: 'BUENO',
+      precio: { minMxn: 500, maxMxn: 100 },
+    })
+    expect(study?.precio.maxMxn).toBe(0)
+    expect(parseStudy({ resumen: 'x', veredicto: 'BUENO', precio: { minMxn: -9 } })?.precio.minMxn).toBe(0)
+  })
+
+  it('descarta riesgos sin título y normaliza una gravedad inventada', () => {
+    const study = parseStudy({
+      resumen: 'x',
+      veredicto: 'CON_CUIDADO',
+      riesgos: [
+        { titulo: '', detalle: 'sin título' },
+        { titulo: 'Real', detalle: 'ok', gravedad: 'catastrófica' },
+      ],
+    })
+    expect(study?.riesgos).toHaveLength(1)
+    expect(study?.riesgos[0].gravedad).toBe('media')
   })
 })

@@ -816,6 +816,11 @@ model ResearchProduct {
   /// Score 0-100 calculado por el motor de scoring a partir de las señales.
   score          Int            @default(0)
   scoreBreakdown Json?
+  /// Juicio del modelo sobre el producto: riesgos, público, ángulos y precio.
+  /// Vive aquí y no en una tabla aparte porque estudiar un producto y vigilarlo
+  /// son la misma cosa vista dos veces.
+  study          Json?
+  studiedAt      DateTime?
   firstSeenAt    DateTime       @default(now())
   lastSeenAt     DateTime       @default(now())
   createdAt      DateTime       @default(now())

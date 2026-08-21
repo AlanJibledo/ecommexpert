@@ -479,7 +479,8 @@ export const researchModule: ModuleManifest = {
   // catálogo de un proveedor lo enriquece, no lo habilita.
 
   nav: [
-    { path: 'research', label: 'Radar de productos', icon: 'Binoculars', order: 10, requires: 'research.view' },
+    { path: 'research/estudio', label: 'Estudiar un producto', icon: 'Binoculars', order: 9, requires: 'research.manage' },
+    { path: 'research', label: 'Radar de productos', icon: 'Broadcast', order: 10, requires: 'research.view' },
     { path: 'research/fuentes', label: 'De dónde salen los datos', icon: 'SlidersHorizontal', order: 11, requires: 'research.manage' },
   ],
 
